@@ -67,8 +67,9 @@ const pool = new Map();
 let rival, ball, world, fx;
 let states = {};
 // cannon-es is only needed for the contact bake: load it in the background, never block boot on it
-let CANNON = null;
-const cannonP = import('../vendor/cannon-es.js').then((m) => (CANNON = m), (e) => { console.warn('contact physics unavailable', e); return null; });
+let CANNON = null, bakeWarned = false;
+const warnOnce = (...a) => { if (!bakeWarned) { bakeWarned = true; console.warn(...a); } }; // one warning per page load, however many snaps fail
+const cannonP = import('../vendor/cannon-es.js').then((m) => (CANNON = m), (e) => { warnOnce('contact bake unavailable, snaps play unbaked', e); return null; });
 
 function actorFor(spec) {
   let A = pool.get(spec.id);
@@ -403,7 +404,7 @@ function prepareContact(i) {
     if (seq !== G.bakeSeq) return null; // left the snap (SKIP, drive over) before the bake started
     const bake = bakeContact(sim, spec, actorFor, CANNON); bake.idx = i; G.bake = bake; return bake;
   };
-  const fail = (e) => { console.warn('contact bake failed, playing the snap unbaked', e); if (seq === G.bakeSeq) G.bake = null; };
+  const fail = (e) => { if (CANNON) warnOnce('contact bake failed, playing the snap unbaked', e); if (seq === G.bakeSeq) G.bake = null; };
   if (SYNC_BAKE && CANNON) { try { run(); } catch (e) { fail(e); } return; }
   G.bakeWait = true;
   G.bakePending = (async () => {
@@ -454,6 +455,7 @@ function endPlay() {
 }
 
 function finishDrive() {
+  G.bakeSeq++; G.bake = null; G.bakeWait = false; G.bakePending = null; // leaving the last snap: a bake still running must not land
   G.phase = 'file'; UI.hud(false);
   UI.showFile(G.results, (picked) => {
     G.phase = 'review';

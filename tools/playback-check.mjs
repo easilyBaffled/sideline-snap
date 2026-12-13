@@ -71,10 +71,27 @@ r = await p.evaluate(async () => { const g = __game; g.beginPlay(0); await g.bak
 r = await p.evaluate(async () => { const g = __game; g.beginPlay(0); g.beginPlay(1); await g.bakeReady(); await new Promise((r) => setTimeout(r, 1500)); const b2 = g.bake(); g.beginPlay(0); g.beginPlay(3); await new Promise((r) => setTimeout(r, 1500)); const b4 = g.bake(); return { b2, idx4: b4 && b4.idx, ids4: b4 && b4.ids }; });
 if (r.b2 !== null) await fail('stale bake landed on snap 2'); if (r.idx4 !== 3 || !r.ids4 || !r.ids4.length) await fail('snap 4 bake ' + JSON.stringify(r)); ok('leaving snap 1 mid-bake: snap 2 has no bake, snap 4 has its own');
 // tutorial skip mid-bake
-await p.evaluate(() => __game.tutorial()); await p.tap('#skipTut'); await new Promise((r) => setTimeout(r, 1500));
+await p.evaluate(() => __game.tutorial()); await p.waitForSelector('#skipTut', { visible: true }); await new Promise((r) => setTimeout(r, 150)); await p.tap('#skipTut'); await new Promise((r) => setTimeout(r, 1500));
 r = await p.evaluate(async () => { await __game.bakeReady(); return [__game.G.tut, __game.G.idx, __game.G.phase, __game.bake() && __game.bake().idx]; });
 if (r[0] !== null || r[1] !== 0 || r[2] !== 'scout' || r[3] !== 0) await fail('tutorial skip ' + JSON.stringify(r)); ok('SKIP the tutorial mid-bake: drive snap 1 has one bake');
-// ending the drive while a bake is pending: no throw
-r = await p.evaluate(async () => { const g = __game; g.beginPlay(0); g.finishDrive(); await new Promise((r) => setTimeout(r, 1200)); return g.G.phase; }); ok('leaving to the file screen mid-bake did not throw (' + r + ')');
+// ending the drive while a bake is pending: nothing lands, nothing throws
+r = await p.evaluate(async () => { const g = __game; g.beginPlay(0); const pend = g.G.bakeWait; g.finishDrive(); await new Promise((r) => setTimeout(r, 1500)); return { pend, bake: g.bake(), wait: g.G.bakeWait, phase: g.G.phase }; });
+if (!r.pend || r.bake !== null || r.wait || r.phase !== 'file') await fail('finishDrive mid-bake ' + JSON.stringify(r)); ok('leaving to the file screen mid-bake: no bake lands, no errors');
+// first ordinary frames after a bake posed the actors look the same as without a bake
+r = await p.evaluate(async () => {
+  const g = __game, G = g.G, C = await import('/js/contact.js'), CS = await import('/js/contactspec.js');
+  g.beginPlay(0); if (g.bake()) return { err: 'bake already there' };
+  const spec = CS.contactSpec(G.sim), ids = ['NYG81', 'NE37'], names = ['torso', 'head', 'arm-left', 'arm-right', 'leg-left', 'leg-right'];
+  const snapshot = () => { const o = {}; for (const id of ids) { const a = g.actorFor(id); a.group.updateMatrixWorld(true); o[id] = { bones: names.map((n) => a.bones[n].quaternion.toArray()), root: [...a.rig.root.position.toArray(), ...a.rig.root.quaternion.toArray(), ...a.rig.root.scale.toArray()], rootBone: [...a.rootBone.position.toArray(), ...a.rootBone.quaternion.toArray(), ...a.rootBone.scale.toArray()], pivot: [...a.pivot.position.toArray(), ...a.pivot.scale.toArray()], low: g.lowestPoint(id) }; } return o; };
+  const T = -2; G.t = T; g.step(0, 2); const before = snapshot();
+  await g.bakeReady(); if (!g.bake()) return { err: 'no bake landed' };
+  const bk = g.bake(); // the bake itself poses these actors at contact-time frames; then the clock goes back to scouting time
+  for (const id of ids) if (bk.ids.includes(id)) g.actorFor(id).applyBaked(C.sampleBake(bk, id, spec.tContact + 0.3));
+  G.t = T; g.step(0, 2); const after = snapshot();
+  const flat = (x) => Object.values(x).flat(2); let worst = 0, where = null;
+  for (const id of ids) for (const k of Object.keys(before[id])) { const A = [before[id][k]].flat(2), B = [after[id][k]].flat(2); A.forEach((v, i) => { const d = Math.abs(v - B[i]); if (d > worst) { worst = d; where = [id, k, i]; } }); }
+  return { worst, where, n: ids.length };
+});
+if (r.err) await fail(r.err); if (!(r.worst <= 1e-6)) await fail('pose after a bake differs from the pose without one ' + JSON.stringify(r)); ok('pose at scouting time identical before and after a bake posed the actors (max diff ' + r.worst.toExponential(1) + ': bones, rig root, root bone, pivot, lowestPoint)');
 if (p.errs.length) await fail('errors ' + p.errs);
 console.log('ok all'); await b.close();
