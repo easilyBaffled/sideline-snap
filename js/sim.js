@@ -38,6 +38,8 @@ function finalize(a) {
   }
 }
 
+const HIT_RUN = 9; // yd/s: the fastest a tackler closes on the carrier
+
 export function evalActor(a, t) {
   const p = evalKf(a.kf, t), k = a.kf[p.i];
   return { x: p.x, z: p.z, f: k.F, anim: k.a, animT: Math.max(0, t - k.s), pre: t < 0.12 };
@@ -212,12 +214,15 @@ export function buildPlay(p) {
       continue;
     }
     // zone drop, then pursue the ball
+    const hitman = a.num === p.tackler || a.num === p.tackler2;
     const drop = a.role === 'LB' ? 4.5 : a.role === 'S' ? 5 : 3;
-    K(a, 1.0, a.x + drop, a.z + (a.z > zb ? 1 : -1), 'walk', F_DEF);
-    const t0 = Math.max(1.1, (p.kind === 'run' ? 0.7 : tc - 0.4));
-    const from = { x: a.x + drop, z: a.z };
     const ang = (a.num * 1.7) % (Math.PI * 2);
     const ox = endX + Math.cos(ang) * (a.num === p.tackler ? 0.5 : 2.6), oz = endZ + Math.sin(ang) * (a.num === p.tackler ? 0.4 : 2.6);
+    let t0 = Math.max(1.1, (p.kind === 'run' ? 0.7 : tc - 0.4)), from = { x: a.x + drop, z: a.z };
+    if (hitman && Math.hypot(ox - from.x, oz - from.z) / Math.max(0.1, endT - t0) > HIT_RUN) { // too far to arrive at a human pace after the drop: pursue from the snap
+      const dist0 = Math.hypot(ox - a.x, oz - a.z);
+      t0 = Math.max(0.3, endT - dist0 / HIT_RUN); from = { x: a.x, z: a.z };
+    } else K(a, 1.0, a.x + drop, a.z + (a.z > zb ? 1 : -1), 'walk', F_DEF);
     const dist = Math.hypot(ox - from.x, oz - from.z);
     const arrive = a.num === p.tackler ? endT : Math.max(endT + 0.3, t0 + dist / 7.5);
     K(a, t0, from.x, from.z, 'sprint');

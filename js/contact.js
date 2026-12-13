@@ -27,10 +27,14 @@ function spin(q0, q1, dt) {
 }
 
 // Segs with v and w filled from two consecutive poses.
-function withVelocity(now, prev, dt) {
+// Each piece's speed is capped at the actor's path speed + SLACK: the toy's pitch and lift swing limb centres much faster than the body travels.
+const SLACK = 3, MAX_V = 11; // MAX_V: nobody arrives at a tackle faster than a sprinter, even when the sim's path says so
+function withVelocity(now, prev, dt, pathSpeed) {
+  const cap = Math.min(MAX_V, pathSpeed + SLACK);
   for (const n of PART_NAMES) {
     const s = now[n], o = prev[n];
     s.v = [(s.center[0] - o.center[0]) / dt, (s.center[1] - o.center[1]) / dt, (s.center[2] - o.center[2]) / dt];
+    const m = Math.hypot(...s.v); if (m > cap) s.v = s.v.map((x) => x * cap / m);
     s.w = spin(o.q, s.q, dt);
   }
   return now;
@@ -64,7 +68,51 @@ function ragdollFrame(r, torsoLocalPos) {
   return { frame: { root, bones }, torso: rd.torso.pivot.slice() };
 }
 
-export function bakeContact(sim, spec, actorFor, CANNON) {
+// Players the sim stacks closer than their bodies are wide (linemen around the carrier) would be flung apart by the solver the
+// moment they become bodies. Measure the overlap in a scratch world and slide whole players apart (horizontally, along the line
+// between their torsos) until no pair overlaps by more than TOL.
+const TOL = 0.005;
+// A piece whose box dips under the turf is pushed out at 20+ yd/s by the contact solver (a crouched lineman's legs did this and the
+// whole body took off). Raise each player just enough that no piece starts under the turf.
+function liftOffTurf(segs) {
+  for (const sg of segs) {
+    let lo = Infinity;
+    for (const n of PART_NAMES) {
+      const q = _a.fromArray(sg[n].q).invert(), u = _v.set(0, 1, 0).applyQuaternion(q), h = sg[n].half;
+      const ext = n === 'head' ? h[0] : h[0] * Math.abs(u.x) + h[1] * Math.abs(u.y) + h[2] * Math.abs(u.z);
+      lo = Math.min(lo, sg[n].center[1] - ext);
+    }
+    if (lo < 0.005) for (const n of PART_NAMES) { sg[n].center[1] -= lo - 0.005; sg[n].pivot[1] -= lo - 0.005; }
+  }
+}
+function separate(CANNON, tune, tContact, segs) {
+  liftOffTurf(segs);
+  let worst = 0;
+  for (let it = 0; it < 30; it++) {
+    const w = makeWorld(CANNON, tune, tContact);
+    const rds = segs.map((sg, j) => addRagdoll(w, sg, BITS[j], 'NONE'));
+    w.step(tune.step);
+    const owner = new Map(); rds.forEach((r, j) => { for (const n of PART_NAMES) owner.set(r.bodies[n], j); });
+    const pen = {}; worst = 0;
+    for (const c of w.contacts) {
+      const a = owner.get(c.bi), b = owner.get(c.bj); if (a === undefined || b === undefined || a === b) continue;
+      const d = -(c.bj.position.x + c.rj.x - c.bi.position.x - c.ri.x) * c.ni.x - (c.bj.position.y + c.rj.y - c.bi.position.y - c.ri.y) * c.ni.y - (c.bj.position.z + c.rj.z - c.bi.position.z - c.ri.z) * c.ni.z;
+      const k = Math.min(a, b) + ',' + Math.max(a, b); pen[k] = Math.max(pen[k] || 0, d); worst = Math.max(worst, d);
+    }
+    if (worst <= TOL) break;
+    for (const k in pen) {
+      if (pen[k] <= TOL) continue;
+      const [a, b] = k.split(',').map(Number), ca = segs[a].torso.center, cb = segs[b].torso.center;
+      let dx = cb[0] - ca[0], dz = cb[2] - ca[2]; const l = Math.hypot(dx, dz) || 1; dx /= l; dz /= l;
+      if (l === 1 && dx === 0 && dz === 0) dx = 1;
+      const m = (pen[k] - TOL) * 0.5 + 0.02;
+      for (const [j, sgn] of [[a, -1], [b, 1]]) for (const n of PART_NAMES) for (const f of ['pivot', 'center']) { segs[j][n][f][0] += sgn * dx * m; segs[j][n][f][2] += sgn * dz * m; }
+    }
+  }
+  return worst;
+}
+
+export function bakeContact(sim, spec, actorFor, CANNON, opts = {}) {
   const { tune, tContact, tStart, tHandoff, tEnd } = spec, hz = tune.recordHz;
   const ids = [spec.carrier, ...spec.tacklers.map((t) => t.id)];
   const actors = ids.map((id) => actorFor(sim.by[id]));
@@ -91,7 +139,12 @@ export function bakeContact(sim, spec, actorFor, CANNON) {
       if (clock >= tHandoff) { // the handoff step: velocities from the step before, then physics takes over
         const now = actors.map((a) => a.segments());
         world = makeWorld(CANNON, tune, tContact);
-        rds = ids.map((id, j) => addRagdoll(world, withVelocity(now[j], prevSegs[j], dt), BITS[j], j === 0 ? 'BRACE' : 'WRAP'));
+        const path = ids.map((id) => { const a = evalActor(sim.by[id], clock), b = evalActor(sim.by[id], prevClock); return { a, b, speed: Math.hypot(a.x - b.x, a.z - b.z) / (clock - prevClock) }; });
+        const segs = now.map((n, j) => withVelocity(n, prevSegs[j], dt, path[j].speed));
+        const before = JSON.stringify(segs.map((x) => x.torso.center)), worst = separate(CANNON, tune, tContact, segs);
+        if (opts.onHandoff) opts.onHandoff({ clock, prevClock, dt, ids, segs, prev: prevSegs, path, moved: JSON.stringify(segs.map((x) => x.torso.center)) !== before, overlap: worst });
+        rds = ids.map((id, j) => addRagdoll(world, segs[j], BITS[j], j === 0 ? 'BRACE' : 'WRAP'));
+        if (opts.onWorld) opts.onWorld(world, rds);
         torsoLocalPos = actors.map((a) => a.bones.torso.position.toArray());
         prevSegs = null;
       } else if (next >= tHandoff) prevSegs = actors.map((a) => a.segments());

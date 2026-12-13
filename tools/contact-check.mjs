@@ -16,11 +16,11 @@ for (let i = 0; i < count; i++) {
     __game.beginPlay(i);
     const sim = __game.G.sim, spec = CS.contactSpec(sim);
     if (!spec) return { snap: i + 1, none: true };
-    const af = (s) => __game.actorFor(s.id);
-    const run = () => { const t = performance.now(); const bake = C.bakeContact(sim, spec, af, CANNON, { debug: true }); return { bake, ms: performance.now() - t }; };
+    let hand = null; const af = (s) => __game.actorFor(s.id);
+    const run = () => { const t = performance.now(); const bake = C.bakeContact(sim, spec, af, CANNON, { onHandoff: (x) => { hand = { overlap: x.overlap, moved: x.moved, speeds: x.ids.map((id, j) => [id, +x.path[j].speed.toFixed(1), +Math.max(...Object.values(x.segs[j]).map((s) => Math.hypot(...s.v))).toFixed(1)]) }; } }); return { bake, ms: performance.now() - t }; };
     const A = run(), B = run(), C2 = run();
     const same = JSON.stringify(A.bake) === JSON.stringify(B.bake) && JSON.stringify(B.bake) === JSON.stringify(C2.bake);
-    const bake = B.bake, ids = bake.ids, out = { snap: i + 1, kind: spec.kind, ids, ms: [A.ms, B.ms, C2.ms], same, n: bake.frames[ids[0]].length, t0: bake.t0, t1: bake.t1, downAt: bake.downAt };
+    const bake = B.bake, ids = bake.ids, out = { snap: i + 1, kind: spec.kind, ids, ms: [A.ms, B.ms, C2.ms], same, hand, n: bake.frames[ids[0]].length, t0: bake.t0, t1: bake.t1, downAt: bake.downAt };
     // lowest pivot, torso match, reach
     let peakY = 0, low = Infinity, lowAt = null, torsoErr = 0, reach = 0, preReach = 0, torsoChecked = 0;
     const V = (a) => a.group.position.constructor, handoffI = Math.round((spec.tHandoff - bake.t0) * bake.hz);
@@ -49,6 +49,7 @@ for (let i = 0; i < count; i++) {
   }, i);
   if (r.none) { console.log(`-- snap ${r.snap}: no contact`); continue; }
   console.log(`snap ${r.snap} (${r.kind}) ids ${r.ids} frames ${r.n} bake ${r.ms[0].toFixed(0)} ms cold / ${r.ms[1].toFixed(0)}, ${r.ms[2].toFixed(0)} ms warm; endD ${r.endD.toFixed(2)} reach ${r.reach.toFixed(2)} (pre-contact ${r.preReach.toFixed(2)}) peakY ${r.peakY.toFixed(1)} low ${r.low.toFixed(3)} torsoErr ${r.torsoErr.toExponential(1)} keyedErr ${r.keyedErr.toExponential(1)} downAt ${JSON.stringify(r.downAt)}`);
+  console.log(`   handoff (id, path yd/s, max piece yd/s): ${JSON.stringify(r.hand.speeds)}; overlap left ${r.hand.overlap.toFixed(2)} yd${r.hand.moved ? ' (players separated)' : ''}`);
   if (!r.same) await fail(`snap ${r.snap}: three bakes differ`); ok(`snap ${r.snap} deterministic (3 bakes identical)`);
   if (!(r.low > -0.12)) await fail(`snap ${r.snap}: lowest pivot ${r.low} at ${JSON.stringify(r.lowAt)}`); ok(`snap ${r.snap} above the turf`);
   if (!(Math.min(...r.ms) < 150)) await fail(`snap ${r.snap}: bake ${r.ms} ms`); ok(`snap ${r.snap} bake under 150 ms (best of 3)`);
@@ -57,6 +58,8 @@ for (let i = 0; i < count; i++) {
   const a = r.api;
   if (!(a.before && a.after && a.unknown && a.mid && a.hz === 120 && a.state && Number.isFinite(a.state.x) && Number.isFinite(a.state.z) && typeof a.state.down === 'boolean' && a.stateEarly && a.stateEarly.down === false && a.ball && Number.isFinite(a.ball.y) && a.ballOut)) await fail(`snap ${r.snap}: api ${JSON.stringify(a)}`); ok(`snap ${r.snap} sample/state/ball API`);
   if (!Number.isFinite(r.downAt[r.ids[0]])) { console.log(`TUNING snap ${r.snap}: carrier never stays down inside the window`); tuning.push(`snap ${r.snap} carrier never down`); }
+  if (r.peakY > 4) { console.log(`TUNING snap ${r.snap}: a torso is launched to y ${r.peakY.toFixed(1)}`); tuning.push(`snap ${r.snap} launch y ${r.peakY.toFixed(1)}`); }
+  if ((r.snap === 1 || r.snap === 4) && !(r.endD <= 3.5)) await fail(`snap ${r.snap}: carrier ends ${r.endD.toFixed(2)} yd from the sim end spot (hard limit 3.5 on snaps 1 and 4)`);
   if (!(r.endD <= 3.5)) { console.log(`TUNING snap ${r.snap}: carrier ends ${r.endD.toFixed(2)} yd from the sim end spot (limit 3.5)`); tuning.push(`snap ${r.snap} end spot ${r.endD.toFixed(2)}`); }
   if (!(r.reach <= 4)) { console.log(`TUNING snap ${r.snap}: pile reaches ${r.reach.toFixed(2)} yd from the sim end spot (limit 4)`); tuning.push(`snap ${r.snap} camera reach ${r.reach.toFixed(2)}`); }
 }
