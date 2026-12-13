@@ -14,7 +14,7 @@ const DOWN_Y = 0.9, DOWN_FOR = 0.1;
 // Smooth hit-stop: the sim clock slows to 15% around tContact + 0.03.
 const rate = (t, tContact) => 1 - 0.85 * Math.exp(-(((t - tContact - 0.03) / 0.045) ** 2));
 
-const _a = new THREE.Quaternion(), _b = new THREE.Quaternion(), _c = new THREE.Quaternion(), _v = new THREE.Vector3(), _w = new THREE.Vector3();
+const _hb = new THREE.Box3(), _a = new THREE.Quaternion(), _b = new THREE.Quaternion(), _c = new THREE.Quaternion(), _v = new THREE.Vector3(), _w = new THREE.Vector3();
 
 // Shortest-arc angular velocity (rad/s) that takes quaternion q0 to q1 in dt.
 function spin(q0, q1, dt) {
@@ -26,11 +26,10 @@ function spin(q0, q1, dt) {
   return [_b.x / s * ang, _b.y / s * ang, _b.z / s * ang];
 }
 
-// Segs with v and w filled from two consecutive poses.
 // Each piece's speed is capped at the actor's path speed + SLACK: the toy's pitch and lift swing limb centres much faster than the body travels.
-const SLACK = 3, MAX_V = 11; // MAX_V: nobody arrives at a tackle faster than a sprinter, even when the sim's path says so
+const SLACK = 3;
 function withVelocity(now, prev, dt, pathSpeed) {
-  const cap = Math.min(MAX_V, pathSpeed + SLACK);
+  const cap = pathSpeed + SLACK;
   for (const n of PART_NAMES) {
     const s = now[n], o = prev[n];
     s.v = [(s.center[0] - o.center[0]) / dt, (s.center[1] - o.center[1]) / dt, (s.center[2] - o.center[2]) / dt];
@@ -39,6 +38,25 @@ function withVelocity(now, prev, dt, pathSpeed) {
   }
   return now;
 }
+
+// Lowest point of any part's box (the rig's per-bone vertex boxes, carried by the bone matrices). The group's matrices must be current.
+// The box's vertical reach is the sum of |matrix row y| * local half size: exact for any affine bone transform.
+export function lowestBottom(a) {
+  const boxes = a.boneBoxes(); let lo = Infinity;
+  for (const n of PART_NAMES) {
+    if (n === 'head' && a.helmet) { // players' heads are their helmet: a sphere on the helmet's bounds, as segments() builds it
+      _hb.setFromObject(a.helmet); _hb.getCenter(_v); _hb.getSize(_w);
+      lo = Math.min(lo, _v.y - Math.min(_w.x, _w.y, _w.z) / 2 * 0.92); continue;
+    }
+    const bone = a.bones[n], e = bone.matrixWorld.elements, bx = boxes[n];
+    bx.getCenter(_v).applyMatrix4(bone.matrixWorld);
+    bx.getSize(_w);
+    lo = Math.min(lo, _v.y - 0.5 * (Math.abs(e[1]) * _w.x + Math.abs(e[5]) * _w.y + Math.abs(e[9]) * _w.z));
+  }
+  return lo;
+}
+const KEYED_FLOOR = -0.02; // the keyed run-in never lets a part's box go lower than this (the check allows -0.05)
+const HAND_FLOOR = 0.005; // at the handoff every box starts just above the turf
 
 // The actor's current real pose as a Frame (the 'root' bone's world transform, local bone quaternions) and its torso's world position.
 function keyedFrame(a) {
@@ -53,12 +71,13 @@ function keyedFrame(a) {
 }
 
 // A ragdoll's pieces as a Frame. Qt = torso; Qr = rig root = Qt * inv(torsoLocalQ); the root sits where the torso bone's local
-// position (lift included, at world scale SCALE) puts the torso pivot. Legs hang off the root, arms and head off the torso.
-function ragdollFrame(r, torsoLocalPos) {
+// position (lift included, at the root's world scale s) puts the torso pivot. Legs hang off the root, arms and head off the torso.
+function ragdollFrame(r, torsoLocalPos, s) {
   const rd = readRagdoll(r), tq = _a.fromArray(rd.torso.q).normalize(); // the handoff step's quaternions come from a sheared matrix: not quite unit
   const Qr = new THREE.Quaternion().fromArray(r.torsoLocalQ).normalize().invert().premultiply(tq).normalize();
-  const off = _v.fromArray(torsoLocalPos).multiplyScalar(SCALE).applyQuaternion(Qr);
+  const off = _v.set(torsoLocalPos[0] * s[0], torsoLocalPos[1] * s[1], torsoLocalPos[2] * s[2]).applyQuaternion(Qr);
   const root = { p: [rd.torso.pivot[0] - off.x, rd.torso.pivot[1] - off.y, rd.torso.pivot[2] - off.z], q: Qr.toArray() };
+  if (Math.abs(s[0] - SCALE) > 1e-9 || Math.abs(s[1] - SCALE) > 1e-9 || Math.abs(s[2] - SCALE) > 1e-9) root.s = s.slice();
   const invR = Qr.clone().invert(), invT = tq.clone().invert();
   const bones = { torso: r.torsoLocalQ.slice() };
   for (const n of PART_NAMES) {
@@ -68,92 +87,123 @@ function ragdollFrame(r, torsoLocalPos) {
   return { frame: { root, bones }, torso: rd.torso.pivot.slice() };
 }
 
-// Players the sim stacks closer than their bodies are wide (linemen around the carrier) would be flung apart by the solver the
-// moment they become bodies. Measure the overlap in a scratch world and slide whole players apart (horizontally, along the line
-// between their torsos) until no pair overlaps by more than TOL.
-const TOL = 0.005;
-// A piece whose box dips under the turf is pushed out at 20+ yd/s by the contact solver (a crouched lineman's legs did this and the
-// whole body took off). Raise each player just enough that no piece starts under the turf.
-function liftOffTurf(segs) {
-  for (const sg of segs) {
-    let lo = Infinity;
+// ---- handoff clean-up: lift players off the turf and slide overlapping players apart (analytic box tests, no physics) ----
+// Players the sim stacks closer than their bodies are wide (linemen around the carrier) would be flung apart by the solver the moment
+// they become bodies, and a box under the turf is pushed out at 20+ yd/s. The shifts are returned so the bake can ease them into the
+// last keyed frames instead of popping the body in one frame.
+const axesOf = (q) => { _a.fromArray(q); return [[1, 0, 0], [0, 1, 0], [0, 0, 1]].map((u) => _v.set(u[0], u[1], u[2]).applyQuaternion(_a).toArray()); };
+const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+function obb(sg, n) {
+  const h = sg[n].half, r = n === 'head' ? h[0] : null;
+  return { c: sg[n].center, ax: axesOf(sg[n].q), h: r === null ? h.map((x) => x + 0.01) : [r + 0.01, r + 0.01, r + 0.01] };
+}
+// Smallest overlap depth over the 15 separating axes; 0 when the boxes are apart.
+function depth(A, B) {
+  const d = [B.c[0] - A.c[0], B.c[1] - A.c[1], B.c[2] - A.c[2]];
+  let best = Infinity;
+  const test = (L) => {
+    const l = Math.hypot(L[0], L[1], L[2]); if (l < 1e-6) return true;
+    const u = [L[0] / l, L[1] / l, L[2] / l];
+    let ra = 0, rb = 0; for (let i = 0; i < 3; i++) { ra += A.h[i] * Math.abs(dot(A.ax[i], u)); rb += B.h[i] * Math.abs(dot(B.ax[i], u)); }
+    const o = ra + rb - Math.abs(dot(d, u)); if (o <= 0) return false; if (o < best) best = o; return true;
+  };
+  for (let i = 0; i < 3; i++) if (!test(A.ax[i]) || !test(B.ax[i])) return 0;
+  for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) if (!test(cross(A.ax[i], B.ax[j]))) return 0;
+  return best;
+}
+// lows: each actor's lowest box bottom from the rig, so the segs and the rig agree on what "under the turf" means.
+function cleanUp(segs, lows) {
+  const off = segs.map(() => [0, 0, 0]), shift = (j, dx, dy, dz) => { off[j][0] += dx; off[j][1] += dy; off[j][2] += dz; for (const n of PART_NAMES) for (const f of ['pivot', 'center']) { segs[j][n][f][0] += dx; segs[j][n][f][1] += dy; segs[j][n][f][2] += dz; } };
+  segs.forEach((sg, j) => {
+    let lo = lows[j];
     for (const n of PART_NAMES) {
       const q = _a.fromArray(sg[n].q).invert(), u = _v.set(0, 1, 0).applyQuaternion(q), h = sg[n].half;
-      const ext = n === 'head' ? h[0] : h[0] * Math.abs(u.x) + h[1] * Math.abs(u.y) + h[2] * Math.abs(u.z);
-      lo = Math.min(lo, sg[n].center[1] - ext);
+      lo = Math.min(lo, sg[n].center[1] - (n === 'head' ? h[0] : h[0] * Math.abs(u.x) + h[1] * Math.abs(u.y) + h[2] * Math.abs(u.z)));
     }
-    if (lo < 0.005) for (const n of PART_NAMES) { sg[n].center[1] -= lo - 0.005; sg[n].pivot[1] -= lo - 0.005; }
-  }
-}
-function separate(CANNON, tune, tContact, segs) {
-  liftOffTurf(segs);
+    if (lo < HAND_FLOOR) shift(j, 0, HAND_FLOOR - lo, 0);
+  });
   let worst = 0;
-  for (let it = 0; it < 30; it++) {
-    const w = makeWorld(CANNON, tune, tContact);
-    const rds = segs.map((sg, j) => addRagdoll(w, sg, BITS[j], 'NONE'));
-    w.step(tune.step);
-    const owner = new Map(); rds.forEach((r, j) => { for (const n of PART_NAMES) owner.set(r.bodies[n], j); });
-    const pen = {}; worst = 0;
-    for (const c of w.contacts) {
-      const a = owner.get(c.bi), b = owner.get(c.bj); if (a === undefined || b === undefined || a === b) continue;
-      const d = -(c.bj.position.x + c.rj.x - c.bi.position.x - c.ri.x) * c.ni.x - (c.bj.position.y + c.rj.y - c.bi.position.y - c.ri.y) * c.ni.y - (c.bj.position.z + c.rj.z - c.bi.position.z - c.ri.z) * c.ni.z;
-      const k = Math.min(a, b) + ',' + Math.max(a, b); pen[k] = Math.max(pen[k] || 0, d); worst = Math.max(worst, d);
+  for (let it = 0; it < 40; it++) {
+    const boxes = segs.map((sg) => PART_NAMES.map((n) => obb(sg, n)));
+    worst = 0; let moved = false;
+    for (let a = 0; a < segs.length; a++) for (let b = a + 1; b < segs.length; b++) {
+      let pen = 0; for (const A of boxes[a]) for (const B of boxes[b]) pen = Math.max(pen, depth(A, B));
+      worst = Math.max(worst, pen); if (pen <= 0) continue;
+      const ca = segs[a].torso.center, cb = segs[b].torso.center;
+      let dx = cb[0] - ca[0], dz = cb[2] - ca[2]; const l = Math.hypot(dx, dz); if (l < 1e-6) { dx = 1; dz = 0; } else { dx /= l; dz /= l; }
+      const m = pen * 0.5 + 0.005; shift(a, -dx * m, 0, -dz * m); shift(b, dx * m, 0, dz * m); moved = true;
     }
-    if (worst <= TOL) break;
-    for (const k in pen) {
-      if (pen[k] <= TOL) continue;
-      const [a, b] = k.split(',').map(Number), ca = segs[a].torso.center, cb = segs[b].torso.center;
-      let dx = cb[0] - ca[0], dz = cb[2] - ca[2]; const l = Math.hypot(dx, dz) || 1; dx /= l; dz /= l;
-      if (l === 1 && dx === 0 && dz === 0) dx = 1;
-      const m = (pen[k] - TOL) * 0.5 + 0.02;
-      for (const [j, sgn] of [[a, -1], [b, 1]]) for (const n of PART_NAMES) for (const f of ['pivot', 'center']) { segs[j][n][f][0] += sgn * dx * m; segs[j][n][f][2] += sgn * dz * m; }
-    }
+    if (!moved) break;
   }
-  return worst;
+  return { off, overlap: worst };
 }
 
+const smooth = (x) => { x = Math.min(1, Math.max(0, x)); return x * x * (3 - 2 * x); };
+const EASE = 0.1; // seconds over which the handoff clean-up and the squash settle
+
 export function bakeContact(sim, spec, actorFor, CANNON, opts = {}) {
-  const { tune, tContact, tStart, tHandoff, tEnd } = spec, hz = tune.recordHz;
+  const { tune, tContact, tStart, tHandoff, tEnd } = spec, hz = tune.recordHz, nE = Math.round(EASE * hz);
   const ids = [spec.carrier, ...spec.tacklers.map((t) => t.id)];
   const actors = ids.map((id) => actorFor(sim.by[id]));
   const launch = Object.fromEntries(spec.tacklers.map((t) => [t.id, t.tLaunch]));
   const springs = ids.map(() => ({}));
   const nSamples = Math.floor((tEnd - tStart) * hz + 1e-6) + 1;
-  const bake = { t0: tStart, t1: tStart + (nSamples - 1) / hz, hz, ids, frames: {}, torso: {}, ball: [], downAt: {} };
+  const bake = { t0: tStart, t1: tStart + (nSamples - 1) / hz, hz, ids, frames: {}, torso: {}, ball: [], downAt: {}, iHandoff: -1 };
   for (const id of ids) { bake.frames[id] = []; bake.torso[id] = []; bake.downAt[id] = Infinity; }
   const run = ids.map(() => null); // start of the current stretch under DOWN_Y
   const carrierActor = actors[0];
 
-  let clock = tStart, prevClock = tStart, world = null, rds = null, torsoLocalPos = null, prevSegs = null, i = 0;
+  let clock = tStart, prevClock = tStart, poseClock = tStart, world = null, rds = null, torsoLocalPos = null, prevSegs = null, sHand = null, i = 0;
   for (let k = 0; i < nSamples; k++) {
     const g = tStart + k * SLICE, dt = k === 0 ? SLICE * rate(clock, tContact) : clock - prevClock;
-    let rec = null;
+    const recordNow = g >= tStart + i / hz - 1e-9;
     if (!world) {
-      ids.forEach((id, j) => {
-        const a = actors[j];
-        if (k === 0) a.apply(evalActor(sim.by[id], clock), null, null); // the mixer's first pose after a clip switch differs from its steady state: settle it so the bake never depends on what the actor did before
-        a.apply(evalActor(sim.by[id], clock), null, null);
-        if (launch[id] !== undefined) a.applyToy(toyTargets('tackler', spec.kind, clock - launch[id]), springs[j], dt);
-      });
       const next = clock + SLICE * rate(clock, tContact);
-      if (clock >= tHandoff) { // the handoff step: velocities from the step before, then physics takes over
-        const now = actors.map((a) => a.segments());
-        world = makeWorld(CANNON, tune, tContact);
-        const path = ids.map((id) => { const a = evalActor(sim.by[id], clock), b = evalActor(sim.by[id], prevClock); return { a, b, speed: Math.hypot(a.x - b.x, a.z - b.z) / (clock - prevClock) }; });
-        const segs = now.map((n, j) => withVelocity(n, prevSegs[j], dt, path[j].speed));
-        const before = JSON.stringify(segs.map((x) => x.torso.center)), worst = separate(CANNON, tune, tContact, segs);
-        if (opts.onHandoff) opts.onHandoff({ clock, prevClock, dt, ids, segs, prev: prevSegs, path, moved: JSON.stringify(segs.map((x) => x.torso.center)) !== before, overlap: worst });
-        rds = ids.map((id, j) => addRagdoll(world, segs[j], BITS[j], j === 0 ? 'BRACE' : 'WRAP'));
-        if (opts.onWorld) opts.onWorld(world, rds);
-        torsoLocalPos = actors.map((a) => a.bones.torso.position.toArray());
-        prevSegs = null;
-      } else if (next >= tHandoff) prevSegs = actors.map((a) => a.segments());
+      // Posing is the costly part, so it runs only on slices that are recorded or feed the handoff; springs take the longer step.
+      if (k === 0 || recordNow || next >= tHandoff || clock >= tHandoff) {
+        const dtp = k === 0 ? dt : clock - poseClock; poseClock = clock;
+        ids.forEach((id, j) => {
+          const a = actors[j], st = evalActor(sim.by[id], clock);
+          if (k === 0) a.apply(st, null, null); // the mixer's first pose after a clip switch differs from its steady state: settle it so the bake never depends on what the actor did before
+          a.apply(st, null, null);
+          if (launch[id] !== undefined) a.applyToy(toyTargets('tackler', spec.kind, clock - launch[id]), springs[j], dtp);
+          a.group.updateMatrixWorld(true);
+          const lo = lowestBottom(a); if (lo < KEYED_FLOOR) a.pivot.position.y += KEYED_FLOOR - lo; // the toy's lift never sinks a part into the turf
+        });
+        if (clock >= tHandoff) { // the handoff step: velocities from the step before, then physics takes over
+          const now = actors.map((a) => a.segments());
+          const lows = actors.map((a) => lowestBottom(a));
+          sHand = actors.map((a) => { a.rootBone.matrixWorld.decompose(_v, _a, _w); return _w.toArray(); });
+          const path = ids.map((id) => { const a = evalActor(sim.by[id], clock), b = evalActor(sim.by[id], prevClock); return { a, b, speed: Math.hypot(a.x - b.x, a.z - b.z) / (clock - prevClock) }; });
+          const segs = now.map((n, j) => withVelocity(n, prevSegs[j], dt, path[j].speed));
+          const fix = cleanUp(segs, lows);
+          if (opts.onHandoff) opts.onHandoff({ clock, prevClock, dt, ids, segs, prev: prevSegs, path, moved: fix.off.some((o) => o.some((x) => Math.abs(x) > 1e-9)), overlap: fix.overlap, off: fix.off });
+          world = makeWorld(CANNON, tune, tContact);
+          rds = ids.map((id, j) => addRagdoll(world, segs[j], BITS[j], j === 0 ? 'BRACE' : 'WRAP'));
+          if (opts.onWorld) opts.onWorld(world, rds);
+          torsoLocalPos = actors.map((a) => a.bones.torso.position.toArray());
+          prevSegs = null; bake.iHandoff = i;
+          // ease the clean-up shift into the keyed samples just before the handoff (first ragdoll sample = i)
+          for (let m = Math.max(0, i - nE); m < i; m++) {
+            const w = smooth((m - (i - nE)) / nE);
+            ids.forEach((id, j) => { const o = fix.off[j], f = bake.frames[id][m], tt = bake.torso[id][m]; for (let c = 0; c < 3; c++) { f.root.p[c] += w * o[c]; tt[c] += w * o[c]; } });
+            for (let c = 0; c < 3; c++) bake.ball[m][c] += w * fix.off[0][c];
+          }
+        } else if (next >= tHandoff) prevSegs = actors.map((a) => a.segments());
+      }
     } else stepWorld(world, dt, clock);
 
-    if (g >= tStart + i / hz - 1e-9) {
+    if (recordNow) {
       const t = tStart + i / hz;
       ids.forEach((id, j) => {
-        const f = world ? ragdollFrame(rds[j], torsoLocalPos[j]) : keyedFrame(actors[j]);
+        let f;
+        if (world) { // the squash eases from its handoff value back to SCALE
+          const e = 1 - smooth((i - bake.iHandoff) / nE), sh = sHand[j];
+          f = ragdollFrame(rds[j], torsoLocalPos[j], [SCALE + (sh[0] - SCALE) * e, SCALE + (sh[1] - SCALE) * e, SCALE + (sh[2] - SCALE) * e]);
+          // the rig hangs off the torso, so it can reach below what the bodies did: lift the frame by exactly the shortfall
+          if (f.torso[1] < 1.5) { const a = actors[j]; a.applyBaked(f.frame); a.group.updateMatrixWorld(true); const lo = lowestBottom(a); if (lo < KEYED_FLOOR) { f.frame.root.p[1] += KEYED_FLOOR - lo; f.torso[1] += KEYED_FLOOR - lo; } }
+        } else f = keyedFrame(actors[j]);
         bake.frames[id].push(f.frame); bake.torso[id].push(f.torso);
         if (!world) return; // down only counts once physics has the body: linemen start crouched below DOWN_Y
         if (f.torso[1] < DOWN_Y) { if (run[j] === null) run[j] = t; if (bake.downAt[id] === Infinity && t - run[j] >= DOWN_FOR - 1e-9) bake.downAt[id] = run[j]; } else run[j] = null;

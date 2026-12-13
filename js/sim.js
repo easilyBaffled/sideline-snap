@@ -88,6 +88,7 @@ export function buildPlay(p) {
   add('NE', 31, 'CB', x0 + 5, mid.z, F_DEF);
   add('NE', 37, 'S', x0 + 12, zb + 5, F_DEF);
   add('NE', 36, 'S', x0 + 13, zb - 9, F_DEF);
+  if (p.tackleFrom) { const a = D(p.tackler); a.x = x0 + p.tackleFrom[0]; a.z = p.tackleFrom[1]; for (const k of a.kf) { k.x = a.x; k.z = a.z; } } // a closer pre-snap alignment, for plays whose tackle starts far from the ball
   // officials
   const hl = add('REF', 1, 'REF', x0, -26.4, 0); hl.name = 'LINE JUDGE'; // far sideline, so your spot at the line stays clear
   const ump = add('REF', 2, 'REF', x0 + 6.5, zb + 1.2, F_DEF); ump.name = 'UMPIRE';

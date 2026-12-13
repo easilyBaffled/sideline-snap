@@ -50,7 +50,7 @@ export const DRIVE = [
   { id: 4, booth: 'Toomer, 81, moved to the left slot. Out route, far side.', faceBall: true, clock: '1:59', down: 3, dist: 10, yl: 72, zb: 3, shotgun: true, thirdDown: true,
     desc: '(1:59) (Shotgun) 10-E.Manning pass short left to 81-A.Toomer to NYG 37 for 9 yards (37-R.Harrison).',
     kind: 'catch', off: { wr: [[17, -20], [85, 20]], slot: [81, -12], te: [89, 3.9], rb: [44, 1.5] },
-    target: 81, coverDB: 31, tackler: 37, tThrow: 1.35,
+    target: 81, coverDB: 31, tackler: 37, tackleFrom: [10, -11], tThrow: 1.35,
     route: [[0, 0, -12], [1.2, 8, -13]], catch: { t: 1.85, dx: 9, z: -21, y: 1.4 }, end: { t: 2.15, dx: 9.5, z: -22.3 },
     tells: [
       { who: 'OL', text: 'WEIGHT BACK — PASS', truth: true },
