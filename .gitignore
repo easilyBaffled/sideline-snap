@@ -1,0 +1,7 @@
+.superpowers/
+*.mp4
+*.png
+*.jpg
+!assets/Textures/*.png
+assets-src/
+node_modules/

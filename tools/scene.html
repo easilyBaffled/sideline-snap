@@ -1,0 +1,33 @@
+<!DOCTYPE html><html><head><meta charset="utf-8">
+<script type="importmap">{"imports":{"three":"../vendor/three.module.js"}}</script>
+<style>@font-face{font-family:Rubik;font-weight:800;src:url(../fonts/rubik-latin-800-normal.woff2)}html,body{margin:0;background:#222}</style></head><body>
+<script type="module">
+import * as THREE from 'three';
+import { loadModels } from '../js/models.js';
+import { buildWorld } from '../js/world.js';
+import { Actor, Ball } from '../js/actors.js';
+import { buildPlay, evalActor } from '../js/sim.js';
+import { DRIVE } from '../data/drive.js';
+const q = new URLSearchParams(location.search);
+await document.fonts.load('800 40px Rubik');
+const r = new THREE.WebGLRenderer({ antialias: true }); r.setSize(innerWidth, innerHeight); document.body.appendChild(r.domElement);
+const scene = new THREE.Scene();
+await loadModels('../assets/character-soldier.glb');
+buildWorld(scene);
+const play = buildPlay(DRIVE[(+q.get('p') || 1) - 1]);
+const t = +(q.get('t') ?? -1);
+const actors = play.actors.map((a) => { const A = new Actor(a, a.team === 'REF' ? 'ref' : 'player'); scene.add(A.group); return [a, A]; });
+const ball = new Ball(); scene.add(ball.group);
+const cam = new THREE.PerspectiveCamera(+(q.get('fov') || 50), innerWidth / innerHeight, 0.1, 600);
+const [cx, cy, cz, lx, ly, lz] = (q.get('cam') || `${play.x0 + 4},1.1,29.6,${play.x0},1,0`).split(',').map(Number);
+cam.position.set(cx, cy, cz); cam.lookAt(lx, ly, lz);
+for (const [a, A] of actors) { A.apply(evalActor(a, t), a); A.setOutlinePx(cam, +(q.get('ol')||2.5), innerHeight); }
+ball.apply(play.ballAt(t), t, play.ballAt(t - 0.02)); ball.setOutlinePx(cam, 2, innerHeight);
+if(q.get('force')) scene.traverse(o=>{ if(o.material && o.material.userData && o.material.userData.thick) o.material.userData.thick.value=+q.get('force'); });
+r.render(scene, cam);
+window.__info = r.info.render; window.__dbg = () => { const out=[]; scene.traverse(o=>{ if(o.material && o.material.side===THREE.BackSide && out.length<4) out.push([o.type, o.visible, o.material.userData.thick && o.material.userData.thick.value, o.parent && o.parent.name]); }); return [out, r.info.programs.map(p=>p.name+':'+p.cacheKey.slice(0,40))]; };
+window.__ready = true;
+</script></body></html>
+<script type="module">
+setTimeout(()=>{},0);
+</script>

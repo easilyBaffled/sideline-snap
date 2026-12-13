@@ -1,0 +1,12 @@
+import puppeteer from 'puppeteer-core';
+const b = await puppeteer.launch({executablePath:'/usr/bin/google-chrome', headless:'new', args:['--no-sandbox','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
+const p = await b.newPage(); await p.setViewport({width:375,height:812,isMobile:true,hasTouch:true});
+const errs=[]; p.on('pageerror',e=>errs.push(e.message)); p.on('console',m=>{ if(m.type()==='error') errs.push(m.text())});
+await p.goto('http://localhost:8765/index.html?test=1'); await p.waitForFunction('window.__ready',{timeout:90000});
+await p.tap('#tutBtn');
+const r = await p.evaluate(() => { const g=__game, G=g.G, out=[];
+  g.G.tut.step = 2; g.G.reads.set('x',{who:10,text:'EYES'}); g.step(1/30, 2); out.push([G.tut.step, G.phase, G.t.toFixed(2)]);
+  g.step(1/30, 250); out.push([G.tut.step, G.phase, G.t.toFixed(2), G.paused]);
+  g.capture(); out.push(['cap', G.frames.length]); g.step(1/30, 5); out.push([G.tut.step, G.phase, G.t.toFixed(2), G.paused]);
+  g.step(1/30, 100); out.push([G.tut.step, G.phase, G.t.toFixed(2)]); return out; });
+console.log(JSON.stringify(r), errs); await b.close();

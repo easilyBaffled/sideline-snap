@@ -1,0 +1,223 @@
+<!DOCTYPE html><html><head><meta charset="utf-8">
+<!-- THROWAWAY SPIKE (hybrid): keyed animation up to just before contact, then a physics ragdoll for the hit and the fall.
+     Built on spike-tackle.html (the keyed-only version).
+     Timed clips (anticipation, action, overshoot, settle), whole-body arcs, squash and stretch, springs.
+     window.frame(t) advances the spike to time t (seconds) and renders. Not part of the game. -->
+<script type="importmap">{"imports":{"three":"../vendor/three.module.js"}}</script>
+<style>html,body{margin:0;background:#000}canvas{display:block}</style></head><body><canvas id="c"></canvas>
+<script type="module">
+import * as THREE from 'three';
+import { loadModels } from '../js/models.js';
+import { Actor, Ball, SCALE } from '../js/actors.js';
+import { buildWorld } from '../js/world.js';
+import * as CANNON from './vendor/cannon-es.js';
+await loadModels('../assets/character-soldier.json');
+const W = 720, H = 900;
+const r = new THREE.WebGLRenderer({ canvas: document.getElementById('c'), antialias: true, preserveDrawingBuffer: true }); r.setSize(W, H, false);
+const scene = new THREE.Scene(); buildWorld(scene);
+const cam = new THREE.PerspectiveCamera(24, W / H, 0.1, 400); cam.position.set(0.6, 1.6, 21); cam.lookAt(0.4, 1.15, 0);
+
+// ---------- figure with a pivot at the hips, so flips and tumbles turn about the body, not the feet ----------
+const HIPS = 1.05, FEET_FIX = 0.176 * 0.5 * SCALE; // the old rig's feet sit under the turf; lift them out
+function figure(spec) {
+  const A = new Actor(spec, 'player'); scene.add(A.group);
+  const pivot = new THREE.Group(); pivot.position.y = HIPS; A.group.add(pivot);
+  A.rig.root.removeFromParent(); pivot.add(A.rig.root); A.rig.root.position.y = -HIPS + FEET_FIX;
+  return { A, pivot, springs: {} };
+}
+const carrier = figure({ id: 'NYG81', num: 81, team: 'NYG', role: 'WR' });
+const tackler = figure({ id: 'NE37', num: 37, team: 'NE', role: 'S' });
+// (boxes are filled in once the physics code below has loaded)
+const ball = new Ball(); scene.add(ball.group);
+
+// ---------- keyframes: [time, value, ease-into-this-key] ----------
+const E = { lin: (x) => x, out: (x) => 1 - (1 - x) ** 3, in: (x) => x ** 3, io: (x) => (x < 0.5 ? 4 * x ** 3 : 1 - (-2 * x + 2) ** 3 / 2), back: (x) => 1 + 2.7 * (x - 1) ** 3 + 1.7 * (x - 1) ** 2 };
+function key(keys, t) {
+  const n = keys.length;
+  if (t <= keys[0][0]) return keys[0][1];
+  if (t >= keys[n - 1][0]) return keys[n - 1][1];
+  let i = 1; while (t > keys[i][0]) i++;
+  const [t0, v0] = keys[i - 1], [t1, v1] = keys[i], h = t1 - t0, u = (t - t0) / h;
+  const slope = (j) => (j <= 0 || j >= n - 1 ? 0 : (keys[j + 1][1] - keys[j - 1][1]) / (keys[j + 1][0] - keys[j - 1][0])); // ends start and finish at rest
+  const m0 = slope(i - 1) * h, m1 = slope(i) * h, u2 = u * u, u3 = u2 * u;
+  return (2 * u3 - 3 * u2 + 1) * v0 + (u3 - 2 * u2 + u) * m0 + (-2 * u3 + 3 * u2) * v1 + (u3 - u2) * m1;
+}
+// a spring that chases its target with overshoot: the secondary motion that makes stiff limbs feel alive
+function spring(F, name, target, dt, hz = 7, damp = 0.35) {
+  const s = F.springs[name] || (F.springs[name] = { x: target, v: 0 });
+  const w = 2 * Math.PI * hz; s.v += (-w * w * (s.x - target) - 2 * damp * w * s.v) * dt; s.x += s.v * dt; return s.x;
+}
+
+const T0 = 1.0, STOP = 0.07; // contact, then a hit-stop
+// Carrier: sprinting right, takes it in the chest, snaps back, flips onto his back, bounces once.
+const C = {
+  w: [[0.7, 0], [0.98, 1], [3, 1]],                                  // how much the spike overrides the sprint clip
+  vx: [[0, 7], [0.9, 7], [T0, 4.5], [T0 + 0.12, -2.6], [T0 + 0.45, -1.6], [T0 + 0.75, 0], [3, 0]], // yd/s
+  lift: [[T0 + STOP, 0], [T0 + 0.18, 0.42, 'out'], [T0 + 0.46, -0.62, 'in'], [T0 + 0.56, -0.47, 'out'], [T0 + 0.68, -0.62, 'in']],
+  pitch: [[T0, 0], [T0 + STOP, -0.12, 'out'], [T0 + 0.2, -0.75, 'out'], [T0 + 0.46, -1.5, 'in'], [T0 + 0.6, -1.42, 'out'], [T0 + 0.75, -1.5]],
+  sq: [[T0, 1], [T0 + STOP, 0.86, 'out'], [T0 + 0.16, 1.08, 'out'], [T0 + 0.4, 1, 'io'], [T0 + 0.46, 0.78, 'in'], [T0 + 0.58, 1.06, 'out'], [T0 + 0.72, 1]],
+  // arms: [yaw (forward -), raise] for the left arm; mirrored for the right
+  alY: [[T0, -0.4], [T0 + STOP, 0.9, 'out'], [T0 + 0.5, 0.5]], alZ: [[T0, -0.9], [T0 + STOP, 1.4, 'out'], [T0 + 0.5, 0.9]],
+  arY: [[T0, 0.9], [T0 + STOP, 0.1, 'out'], [T0 + 0.5, -0.4]], arZ: [[T0, -0.9], [T0 + STOP, -1.55, 'out'], [T0 + 0.5, -1.1]],
+  ll: [[T0, -0.5], [T0 + 0.2, -1.2, 'out'], [T0 + 0.55, -0.9]], lr: [[T0, 0.5], [T0 + 0.2, -0.2, 'out'], [T0 + 0.55, -0.5]],
+  head: [[T0, 0], [T0 + STOP, 0.5, 'out'], [T0 + 0.5, 0.1]],
+};
+// Tackler: sprinting left, sinks and cocks his arms, launches flat like a dart, wraps, drives the carrier down, lands on top.
+const L = {
+  w: [[0.55, 0], [0.74, 1], [3, 1]],
+  vx: [[0, -6.2], [0.75, -6.2], [0.82, -5.2], [0.92, -8.2], [T0, -6.0], [T0 + 0.12, -2.8], [T0 + 0.45, -1.6], [T0 + 0.75, 0], [3, 0]],
+  lift: [[0.7, 0], [0.82, -0.3, 'out'], [0.92, 0.12, 'out'], [T0, 0.02, 'in'], [T0 + 0.5, -0.3, 'in'], [T0 + 0.6, -0.2, 'out'], [T0 + 0.72, -0.3, 'in']],
+  pitch: [[0.7, 0.15], [0.82, 0.55, 'out'], [0.92, 1.35, 'out'], [T0, 1.42], [T0 + 0.5, 1.5, 'in'], [T0 + 0.75, 1.5]],
+  sq: [[0.7, 1], [0.82, 0.84, 'out'], [0.88, 1.16, 'out'], [T0, 1.1], [T0 + STOP, 0.86, 'out'], [T0 + 0.2, 1.02, 'out'], [T0 + 0.5, 0.86, 'in'], [T0 + 0.62, 1.03, 'out'], [T0 + 0.75, 1]],
+  alY: [[0.7, -0.4], [0.82, 0.9, 'out'], [0.92, -1.5, 'out'], [T0, -1.45], [T0 + 0.4, -1.35]], alZ: [[0.7, -0.9], [0.82, -0.3, 'out'], [0.92, 0.25, 'out'], [T0 + STOP, -0.15, 'out'], [T0 + 0.4, -0.25]],
+  arY: [[0.7, 0.4], [0.82, -0.9, 'out'], [0.92, 1.5, 'out'], [T0, 1.45], [T0 + 0.4, 1.35]], arZ: [[0.7, -0.9], [0.82, 0.3, 'out'], [0.92, -0.25, 'out'], [T0 + STOP, 0.15, 'out'], [T0 + 0.4, 0.25]],
+  ll: [[0.7, 0], [0.82, -0.7, 'out'], [0.92, 0.5, 'out'], [T0 + 0.3, 0.3]], lr: [[0.7, 0], [0.82, 0.4, 'out'], [0.92, 1.25, 'out'], [T0 + 0.3, 0.9]],
+  head: [[0.82, 0], [0.92, -0.9, 'out'], [T0 + STOP, -0.6, 'out'], [T0 + 0.5, -1.1]],
+};
+
+// sim time with the hit-stop: the world freezes briefly at contact
+const rate = (t) => 1 - 0.85 * Math.exp(-(((t - T0 - 0.03) / 0.045) ** 2)); // the clock dips smoothly through the hit
+function poseFigure(F, K, t, dt, base) {
+  const A = F.A, b = A.bones, w = key(K.w, t);
+  F.x = (F.x ?? base.x) + key(K.vx, t) * dt; // integrate velocity: momentum carries through the contact
+  F.run = (F.run ?? 0) + dt * Math.min(1.1, Math.abs(key(K.vx, t)) / 6.4); // stride cadence follows speed
+  A.apply({ x: F.x, z: base.z, f: base.f, anim: 'sprint', animT: F.run, pre: false });
+  // the spike's layer: springs chase the keyed angles, blended over the clip by w
+  const S = (n, v, hz, d) => spring(F, n, v, dt, hz, d);
+  const lerpE = (bone, ex, ey, ez) => { const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(ex, ey, ez)); bone.quaternion.slerp(q, w); };
+  lerpE(b['arm-left'], 0, S('alY', key(K.alY, t), 5, 0.45), S('alZ', key(K.alZ, t), 5, 0.45));
+  lerpE(b['arm-right'], 0, S('arY', key(K.arY, t), 5, 0.45), S('arZ', key(K.arZ, t), 5, 0.45));
+  lerpE(b['leg-left'], S('ll', key(K.ll, t), 8, 0.4), 0, 0); lerpE(b['leg-right'], S('lr', key(K.lr, t), 8, 0.4), 0, 0);
+  b.head.rotation.x += S('head', key(K.head, t), 5, 0.25) * w;
+  const sq = S('sq', key(K.sq, t), 8, 0.55);
+  F.pivot.rotation.set(key(K.pitch, t) * w, 0, 0);
+  F.pivot.position.y = HIPS + key(K.lift, t) * w;
+  F.pivot.scale.set(1 / Math.sqrt(sq), sq, 1 / Math.sqrt(sq)); // volume-preserving squash along the body
+  A.shadow.scale.x = 1 + Math.abs(Math.sin(F.pivot.rotation.x)) * 0.6;
+}
+// ---------- physics: seven rigid pieces per player, joined with limited ball joints ----------
+const HANDOFF = T0 - 0.12; // a beat before contact, so the collision itself is simulated
+const world = new CANNON.World({ gravity: new CANNON.Vec3(0, -15, 0) }); // a touch heavier than real: snappy, toy-like falls
+const gM = new CANNON.Material('g'), bM = new CANNON.Material('b');
+world.addContactMaterial(new CANNON.ContactMaterial(gM, bM, { friction: 1.1, restitution: 0.12 }));
+world.addContactMaterial(new CANNON.ContactMaterial(bM, bM, { friction: 0.5, restitution: 0.02, contactEquationStiffness: 2e5, contactEquationRelaxation: 5 })); // soft: bodies push, they don't explode
+const ground = new CANNON.Body({ mass: 0, material: gM, collisionFilterGroup: 4, collisionFilterMask: 1 | 2 }); ground.addShape(new CANNON.Plane()); ground.quaternion.setFromEuler(-Math.PI / 2, 0, 0); world.addBody(ground);
+const PARTS = { torso: 30, head: 6, 'leg-left': 10, 'leg-right': 10, 'arm-left': 5, 'arm-right': 5 };
+const v3 = (v) => new CANNON.Vec3(v.x, v.y, v.z), tq = (q) => new THREE.Quaternion(q.x, q.y, q.z, q.w);
+// each bone's bind-pose box, in its own frame (from the vertices it owns)
+function boneBoxes(A) {
+  const sk = A.rig.body.skeleton, g = A.rig.body.geometry, P = g.attributes.position, I = g.attributes.skinIndex, Wt = g.attributes.skinWeight, out = {}, v = new THREE.Vector3();
+  for (let i = 0; i < P.count; i++) {
+    let j = 0, w = -1; for (let k = 0; k < 4; k++) if (Wt.getComponent(i, k) > w) { w = Wt.getComponent(i, k); j = I.getComponent(i, k); }
+    const n = sk.bones[j].name; if (!(n in PARTS)) continue;
+    v.fromBufferAttribute(P, i).applyMatrix4(sk.boneInverses[j]); (out[n] ||= new THREE.Box3()).expandByPoint(v);
+  }
+  return out;
+}
+// where each piece is in the world right now (centre and orientation), for velocities and the handoff
+function segments(F) {
+  const A = F.A, out = {}; A.group.updateMatrixWorld(true);
+  for (const n of Object.keys(PARTS)) {
+    const bone = A.bones[n], pos = new THREE.Vector3(), q = new THREE.Quaternion(), sc = new THREE.Vector3();
+    bone.matrixWorld.decompose(pos, q, sc);
+    let center, half;
+    if (n === 'head' && A.helmet) { const hb = new THREE.Box3().setFromObject(A.helmet); center = hb.getCenter(new THREE.Vector3()); const s = hb.getSize(new THREE.Vector3()); half = new THREE.Vector3(1, 1, 1).multiplyScalar(Math.min(s.x, s.y, s.z) / 2 * 0.92); }
+    else { const b = F.boxes[n]; center = b.getCenter(new THREE.Vector3()).applyMatrix4(bone.matrixWorld); half = b.getSize(new THREE.Vector3()).multiply(sc).multiplyScalar(0.5); }
+    out[n] = { pivot: pos, q, center, half };
+  }
+  return out;
+}
+function toRagdoll(F, prev, cur, dt, grp) {
+  const A = F.A, R = (F.rag = {}), group = new CANNON.Vec3();
+  for (const n of Object.keys(PARTS)) {
+    const c = cur[n], p = prev[n];
+    const body = new CANNON.Body({ mass: PARTS[n], material: bM, linearDamping: 0.05, angularDamping: n === 'torso' ? 0.3 : 0.55, collisionFilterGroup: grp, collisionFilterMask: 4 | (3 ^ grp) }); // hits the turf and the other player, never himself
+    body.addShape(n === 'head' ? new CANNON.Sphere(c.half.x) : new CANNON.Box(v3(c.half)));
+    body.position.copy(v3(c.center)); body.quaternion.set(c.q.x, c.q.y, c.q.z, c.q.w);
+    body.velocity.copy(v3(c.center.clone().sub(p.center).divideScalar(dt))); // the animation's momentum carries into the hit
+    const dq = c.q.clone().multiply(p.q.clone().invert()); const ang = 2 * Math.acos(Math.min(1, Math.abs(dq.w))), s = Math.sqrt(1 - dq.w * dq.w) || 1;
+    body.angularVelocity.set(dq.x / s * ang / dt * Math.sign(dq.w || 1), dq.y / s * ang / dt * Math.sign(dq.w || 1), dq.z / s * ang / dt * Math.sign(dq.w || 1));
+    // keep the momentum, lose most of the launch spin and hop: a tackler drives through, he doesn't somersault
+    body.angularVelocity.scale(n === 'torso' ? 0.25 : 0.45, body.angularVelocity);
+    body.velocity.y = Math.min(body.velocity.y, 0.8);
+    world.addBody(body);
+    R[n] = { body, off: c.center.clone().sub(c.pivot).applyQuaternion(c.q.clone().invert()) }; // pivot -> centre, in the piece's frame
+  }
+  // joints at the bone pivots: hips and shoulders and neck, each a cone with a twist limit
+  const joint = (a, b, at, axis, angle, twist) => {
+    const A_ = R[a].body, B_ = R[b].body, ax = v3(axis);
+    world.addConstraint(new CANNON.ConeTwistConstraint(A_, B_, { pivotA: A_.pointToLocalFrame(v3(at)), pivotB: B_.pointToLocalFrame(v3(at)), axisA: A_.vectorToLocalFrame(ax), axisB: B_.vectorToLocalFrame(ax), angle, twistAngle: twist, collideConnected: false }));
+  };
+  const dir = (n) => cur[n].center.clone().sub(cur[n].pivot).normalize();
+  joint('torso', 'head', cur.head.pivot, dir('head'), 0.55, 0.4);
+  for (const s of ['left', 'right']) { joint('torso', 'arm-' + s, cur['arm-' + s].pivot, dir('arm-' + s), 1.5, 0.6); joint('torso', 'leg-' + s, cur['leg-' + s].pivot, dir('leg-' + s), 1.1, 0.3); }
+  // the rig's root now hangs off the torso; keep the torso bone's pose relative to it
+  scene.attach(A.rig.root); A.rig.root.scale.setScalar(SCALE);
+  F.torsoLocal = { p: A.bones.torso.position.clone(), q: A.bones.torso.quaternion.clone() };
+}
+// ---------- muscle: each limb is pulled toward a pose relative to the chest, like a spring with a damper ----------
+// Poses are bone-local angles in the same terms as the keyed clips. Strength fades after the landing, never to zero.
+const BRACE = { 'arm-left': [0, 0.7, 1.2], 'arm-right': [0, -0.2, -1.3], 'leg-left': [-1.1, 0, 0], 'leg-right': [-0.4, 0, 0], head: [0.4, 0, 0] };
+const WRAP = { 'arm-left': [0, -1.45, -0.25], 'arm-right': [0, 1.45, 0.25], 'leg-left': [0.3, 0, 0], 'leg-right': [0.9, 0, 0], head: [-0.8, 0, 0] };
+const HZ = { 'arm-left': 4.5, 'arm-right': 4.5, 'leg-left': 3.5, 'leg-right': 3.5, head: 3 };
+const _e = new THREE.Euler(), _w = new CANNON.Vec3();
+function muscle(F, pose, clockNow) {
+  const R = F.rag, T = R.torso.body, Qt = tq(T.quaternion), Qr = Qt.clone().multiply(F.torsoLocal.q.clone().invert());
+  const strength = clockNow < T0 + 0.55 ? 1 : Math.max(0.3, 1 - (clockNow - T0 - 0.55) / 0.5); // relax once they're down
+  for (const [n, eul] of Object.entries(pose)) {
+    const B = R[n].body, parent = n.startsWith('leg') ? Qr : Qt;
+    const want = parent.clone().multiply(new THREE.Quaternion().setFromEuler(_e.set(eul[0], eul[1], eul[2])));
+    const err = want.multiply(tq(B.quaternion).invert()); if (err.w < 0) { err.x = -err.x; err.y = -err.y; err.z = -err.z; err.w = -err.w; }
+    const ang = 2 * Math.acos(Math.min(1, err.w)), s = Math.sqrt(1 - err.w * err.w) || 1;
+    const w = 2 * Math.PI * HZ[n] * Math.sqrt(strength), I = (B.inertia.x + B.inertia.y + B.inertia.z) / 3;
+    B.angularVelocity.vsub(T.angularVelocity, _w); // damp only the limb's motion relative to the chest
+    const tau = new CANNON.Vec3(err.x / s * ang * w * w * I - 2 * 0.8 * w * I * _w.x, err.y / s * ang * w * w * I - 2 * 0.8 * w * I * _w.y, err.z / s * ang * w * w * I - 2 * 0.8 * w * I * _w.z);
+    B.torque.vadd(tau, B.torque); T.torque.vsub(tau, T.torque); // internal: what the limb gains, the chest pays
+  }
+}
+
+function fromRagdoll(F) {
+  const A = F.A, R = F.rag, B = A.bones, root = A.rig.root;
+  const T = R.torso.body, Qt = tq(T.quaternion), Pt = new THREE.Vector3(T.position.x, T.position.y, T.position.z).sub(R.torso.off.clone().applyQuaternion(Qt));
+  const Qr = Qt.clone().multiply(F.torsoLocal.q.clone().invert());
+  root.quaternion.copy(Qr); root.position.copy(Pt.sub(F.torsoLocal.p.clone().multiplyScalar(SCALE).applyQuaternion(Qr)));
+  for (const n of ['leg-left', 'leg-right']) B[n].quaternion.copy(Qr.clone().invert().multiply(tq(R[n].body.quaternion)));
+  for (const n of ['arm-left', 'arm-right', 'head']) B[n].quaternion.copy(Qt.clone().invert().multiply(tq(R[n].body.quaternion)));
+  root.updateMatrixWorld(true);
+  A.shadow.position.set(T.position.x - A.group.position.x, 0.025, T.position.z - A.group.position.z); A.shadow.rotation.y = 0;
+}
+
+let last = 0, clock = 0, phys = false, prevSeg = null, acc = 0, camPan = 0.4, lastCam = 0;
+window.frame = (t) => {
+  // step in small slices so the springs integrate the same at any frame rate
+  for (let s = last; s < t - 1e-6; s = Math.min(t, s + 1 / 240)) {
+    const step = Math.min(t, s + 1 / 240) - s, dt = step * rate(clock); clock += dt;
+    if (!phys) {
+      poseFigure(carrier, C, clock, dt, { x: -6.0, z: 0, f: Math.PI / 2 });
+      poseFigure(tackler, L, clock, dt, { x: 8.4, z: 0.35, f: -Math.PI / 2 });
+      const seg = [segments(carrier), segments(tackler)];
+      if (clock >= HANDOFF && prevSeg) { phys = true; toRagdoll(carrier, prevSeg[0], seg[0], dt, 1); toRagdoll(tackler, prevSeg[1], seg[1], dt, 2); }
+      prevSeg = seg;
+    } else { // fixed steps: the same fall every time, at any playback speed
+      acc += dt;
+      while (acc >= 1 / 480) { muscle(carrier, BRACE, clock); muscle(tackler, WRAP, clock); world.step(1 / 480); acc -= 1 / 480; }
+    }
+  }
+  last = t;
+  // the ball rides in the carrier's arm, then pops loose to his chest as he goes down
+  if (phys) { fromRagdoll(carrier); fromRagdoll(tackler); }
+  carrier.pivot.updateMatrixWorld(true);
+  const bp = phys ? carrier.A.bones.torso.localToWorld(new THREE.Vector3(0, 0.12, 0.16)) : carrier.pivot.localToWorld(new THREE.Vector3(0.25 / 1, 0.25, 0.42));
+  ball.apply({ x: bp.x, y: bp.y, z: bp.z, holder: 'NYG81' }, t);
+  // the camera follows the ball, like a sideline shooter panning with the play
+  const camX = THREE.MathUtils.clamp(bp.x, -3, 3) * 0.85 + 0.4 * 0.15;
+  camPan += (camX - camPan) * (t - lastCam > 0 ? 1 - Math.exp(-(t - lastCam) * 6) : 1); lastCam = t;
+  cam.position.x = camPan + 0.2; cam.lookAt(camPan, 1.15, 0);
+  for (const F of [carrier, tackler]) F.A.setOutlinePx(cam, 2.4, H);
+  r.render(scene, cam);
+  return true;
+};
+carrier.boxes = boneBoxes(carrier.A); tackler.boxes = boneBoxes(tackler.A);
+window.frame(0);
+window.__ready = true;
+</script></body></html>

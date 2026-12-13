@@ -1,0 +1,114 @@
+<!DOCTYPE html><html><head><meta charset="utf-8">
+<!-- THROWAWAY SPIKE: "toy action figure" animation of one tackle on the original Kenney figures.
+     Timed clips (anticipation, action, overshoot, settle), whole-body arcs, squash and stretch, springs.
+     window.frame(t) advances the spike to time t (seconds) and renders. Not part of the game. -->
+<script type="importmap">{"imports":{"three":"../vendor/three.module.js"}}</script>
+<style>html,body{margin:0;background:#000}canvas{display:block}</style></head><body><canvas id="c"></canvas>
+<script type="module">
+import * as THREE from 'three';
+import { loadModels } from '../js/models.js';
+import { Actor, Ball, SCALE } from '../js/actors.js';
+import { buildWorld } from '../js/world.js';
+await loadModels('../assets/character-soldier.json');
+const W = 720, H = 900;
+const r = new THREE.WebGLRenderer({ canvas: document.getElementById('c'), antialias: true, preserveDrawingBuffer: true }); r.setSize(W, H, false);
+const scene = new THREE.Scene(); buildWorld(scene);
+const cam = new THREE.PerspectiveCamera(24, W / H, 0.1, 400); cam.position.set(0.6, 1.6, 21); cam.lookAt(0.4, 1.15, 0);
+
+// ---------- figure with a pivot at the hips, so flips and tumbles turn about the body, not the feet ----------
+const HIPS = 1.05, FEET_FIX = 0.176 * 0.5 * SCALE; // the old rig's feet sit under the turf; lift them out
+function figure(spec) {
+  const A = new Actor(spec, 'player'); scene.add(A.group);
+  const pivot = new THREE.Group(); pivot.position.y = HIPS; A.group.add(pivot);
+  A.rig.root.removeFromParent(); pivot.add(A.rig.root); A.rig.root.position.y = -HIPS + FEET_FIX;
+  return { A, pivot, springs: {} };
+}
+const carrier = figure({ id: 'NYG81', num: 81, team: 'NYG', role: 'WR' });
+const tackler = figure({ id: 'NE37', num: 37, team: 'NE', role: 'S' });
+const ball = new Ball(); scene.add(ball.group);
+
+// ---------- keyframes: [time, value, ease-into-this-key] ----------
+const E = { lin: (x) => x, out: (x) => 1 - (1 - x) ** 3, in: (x) => x ** 3, io: (x) => (x < 0.5 ? 4 * x ** 3 : 1 - (-2 * x + 2) ** 3 / 2), back: (x) => 1 + 2.7 * (x - 1) ** 3 + 1.7 * (x - 1) ** 2 };
+function key(keys, t) {
+  const n = keys.length;
+  if (t <= keys[0][0]) return keys[0][1];
+  if (t >= keys[n - 1][0]) return keys[n - 1][1];
+  let i = 1; while (t > keys[i][0]) i++;
+  const [t0, v0] = keys[i - 1], [t1, v1] = keys[i], h = t1 - t0, u = (t - t0) / h;
+  const slope = (j) => (j <= 0 || j >= n - 1 ? 0 : (keys[j + 1][1] - keys[j - 1][1]) / (keys[j + 1][0] - keys[j - 1][0])); // ends start and finish at rest
+  const m0 = slope(i - 1) * h, m1 = slope(i) * h, u2 = u * u, u3 = u2 * u;
+  return (2 * u3 - 3 * u2 + 1) * v0 + (u3 - 2 * u2 + u) * m0 + (-2 * u3 + 3 * u2) * v1 + (u3 - u2) * m1;
+}
+// a spring that chases its target with overshoot: the secondary motion that makes stiff limbs feel alive
+function spring(F, name, target, dt, hz = 7, damp = 0.35) {
+  const s = F.springs[name] || (F.springs[name] = { x: target, v: 0 });
+  const w = 2 * Math.PI * hz; s.v += (-w * w * (s.x - target) - 2 * damp * w * s.v) * dt; s.x += s.v * dt; return s.x;
+}
+
+const T0 = 1.0, STOP = 0.07; // contact, then a hit-stop
+// Carrier: sprinting right, takes it in the chest, snaps back, flips onto his back, bounces once.
+const C = {
+  w: [[0.7, 0], [0.98, 1], [3, 1]],                                  // how much the spike overrides the sprint clip
+  vx: [[0, 7], [0.9, 7], [T0, 4.5], [T0 + 0.12, -2.6], [T0 + 0.45, -1.6], [T0 + 0.75, 0], [3, 0]], // yd/s
+  lift: [[T0 + STOP, 0], [T0 + 0.18, 0.42, 'out'], [T0 + 0.46, -0.62, 'in'], [T0 + 0.56, -0.47, 'out'], [T0 + 0.68, -0.62, 'in']],
+  pitch: [[T0, 0], [T0 + STOP, -0.12, 'out'], [T0 + 0.2, -0.75, 'out'], [T0 + 0.46, -1.5, 'in'], [T0 + 0.6, -1.42, 'out'], [T0 + 0.75, -1.5]],
+  sq: [[T0, 1], [T0 + STOP, 0.86, 'out'], [T0 + 0.16, 1.08, 'out'], [T0 + 0.4, 1, 'io'], [T0 + 0.46, 0.78, 'in'], [T0 + 0.58, 1.06, 'out'], [T0 + 0.72, 1]],
+  // arms: [yaw (forward -), raise] for the left arm; mirrored for the right
+  alY: [[T0, -0.4], [T0 + STOP, 0.9, 'out'], [T0 + 0.5, 0.5]], alZ: [[T0, -0.9], [T0 + STOP, 1.4, 'out'], [T0 + 0.5, 0.9]],
+  arY: [[T0, 0.9], [T0 + STOP, 0.1, 'out'], [T0 + 0.5, -0.4]], arZ: [[T0, -0.9], [T0 + STOP, -1.55, 'out'], [T0 + 0.5, -1.1]],
+  ll: [[T0, -0.5], [T0 + 0.2, -1.2, 'out'], [T0 + 0.55, -0.9]], lr: [[T0, 0.5], [T0 + 0.2, -0.2, 'out'], [T0 + 0.55, -0.5]],
+  head: [[T0, 0], [T0 + STOP, 0.5, 'out'], [T0 + 0.5, 0.1]],
+};
+// Tackler: sprinting left, sinks and cocks his arms, launches flat like a dart, wraps, drives the carrier down, lands on top.
+const L = {
+  w: [[0.55, 0], [0.74, 1], [3, 1]],
+  vx: [[0, -6.2], [0.75, -6.2], [0.82, -5.2], [0.92, -8.2], [T0, -6.0], [T0 + 0.12, -2.8], [T0 + 0.45, -1.6], [T0 + 0.75, 0], [3, 0]],
+  lift: [[0.7, 0], [0.82, -0.3, 'out'], [0.92, 0.12, 'out'], [T0, 0.02, 'in'], [T0 + 0.5, -0.3, 'in'], [T0 + 0.6, -0.2, 'out'], [T0 + 0.72, -0.3, 'in']],
+  pitch: [[0.7, 0.15], [0.82, 0.55, 'out'], [0.92, 1.35, 'out'], [T0, 1.42], [T0 + 0.5, 1.5, 'in'], [T0 + 0.75, 1.5]],
+  sq: [[0.7, 1], [0.82, 0.84, 'out'], [0.88, 1.16, 'out'], [T0, 1.1], [T0 + STOP, 0.86, 'out'], [T0 + 0.2, 1.02, 'out'], [T0 + 0.5, 0.86, 'in'], [T0 + 0.62, 1.03, 'out'], [T0 + 0.75, 1]],
+  alY: [[0.7, -0.4], [0.82, 0.9, 'out'], [0.92, -1.5, 'out'], [T0, -1.45], [T0 + 0.4, -1.35]], alZ: [[0.7, -0.9], [0.82, -0.3, 'out'], [0.92, 0.25, 'out'], [T0 + STOP, -0.15, 'out'], [T0 + 0.4, -0.25]],
+  arY: [[0.7, 0.4], [0.82, -0.9, 'out'], [0.92, 1.5, 'out'], [T0, 1.45], [T0 + 0.4, 1.35]], arZ: [[0.7, -0.9], [0.82, 0.3, 'out'], [0.92, -0.25, 'out'], [T0 + STOP, 0.15, 'out'], [T0 + 0.4, 0.25]],
+  ll: [[0.7, 0], [0.82, -0.7, 'out'], [0.92, 0.5, 'out'], [T0 + 0.3, 0.3]], lr: [[0.7, 0], [0.82, 0.4, 'out'], [0.92, 1.25, 'out'], [T0 + 0.3, 0.9]],
+  head: [[0.82, 0], [0.92, -0.9, 'out'], [T0 + STOP, -0.6, 'out'], [T0 + 0.5, -1.1]],
+};
+
+// sim time with the hit-stop: the world freezes briefly at contact
+const rate = (t) => 1 - 0.85 * Math.exp(-(((t - T0 - 0.03) / 0.045) ** 2)); // the clock dips smoothly through the hit
+function poseFigure(F, K, t, dt, base) {
+  const A = F.A, b = A.bones, w = key(K.w, t);
+  F.x = (F.x ?? base.x) + key(K.vx, t) * dt; // integrate velocity: momentum carries through the contact
+  F.run = (F.run ?? 0) + dt * Math.min(1.1, Math.abs(key(K.vx, t)) / 6.4); // stride cadence follows speed
+  A.apply({ x: F.x, z: base.z, f: base.f, anim: 'sprint', animT: F.run, pre: false });
+  // the spike's layer: springs chase the keyed angles, blended over the clip by w
+  const S = (n, v, hz, d) => spring(F, n, v, dt, hz, d);
+  const lerpE = (bone, ex, ey, ez) => { const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(ex, ey, ez)); bone.quaternion.slerp(q, w); };
+  lerpE(b['arm-left'], 0, S('alY', key(K.alY, t), 5, 0.45), S('alZ', key(K.alZ, t), 5, 0.45));
+  lerpE(b['arm-right'], 0, S('arY', key(K.arY, t), 5, 0.45), S('arZ', key(K.arZ, t), 5, 0.45));
+  lerpE(b['leg-left'], S('ll', key(K.ll, t), 8, 0.4), 0, 0); lerpE(b['leg-right'], S('lr', key(K.lr, t), 8, 0.4), 0, 0);
+  b.head.rotation.x += S('head', key(K.head, t), 5, 0.25) * w;
+  const sq = S('sq', key(K.sq, t), 8, 0.55);
+  F.pivot.rotation.set(key(K.pitch, t) * w, 0, 0);
+  F.pivot.position.y = HIPS + key(K.lift, t) * w;
+  F.pivot.scale.set(1 / Math.sqrt(sq), sq, 1 / Math.sqrt(sq)); // volume-preserving squash along the body
+  A.shadow.scale.x = 1 + Math.abs(Math.sin(F.pivot.rotation.x)) * 0.6;
+}
+let last = 0, clock = 0;
+window.frame = (t) => {
+  // step in small slices so the springs integrate the same at any frame rate
+  for (let s = last; s < t - 1e-6; s = Math.min(t, s + 1 / 240)) {
+    const step = Math.min(t, s + 1 / 240) - s, dt = step * rate(clock); clock += dt;
+    poseFigure(carrier, C, clock, dt, { x: -6.0, z: 0, f: Math.PI / 2 });
+    poseFigure(tackler, L, clock, dt, { x: 8.4, z: 0.35, f: -Math.PI / 2 });
+  }
+  last = t;
+  // the ball rides in the carrier's arm, then pops loose to his chest as he goes down
+  carrier.pivot.updateMatrixWorld(true);
+  const bp = carrier.pivot.localToWorld(new THREE.Vector3(0.25 / 1, 0.25, 0.42));
+  ball.apply({ x: bp.x, y: bp.y, z: bp.z, holder: 'NYG81' }, t);
+  for (const F of [carrier, tackler]) F.A.setOutlinePx(cam, 2.4, H);
+  r.render(scene, cam);
+  return true;
+};
+window.frame(0);
+window.__ready = true;
+</script></body></html>
