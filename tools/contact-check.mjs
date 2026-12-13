@@ -70,9 +70,11 @@ for (let i = 0; i < count; i++) {
   if (!(r.keyedErr < 1e-3)) await fail(`snap ${r.snap}: keyed frame differs from live pose by ${r.keyedErr}`); ok(`snap ${r.snap} keyed frames match the live pose`);
   const a = r.api;
   if (!(a.before && a.after && a.unknown && a.mid && a.hz === 120 && a.state && Number.isFinite(a.state.x) && Number.isFinite(a.state.z) && typeof a.state.down === 'boolean' && a.stateEarly && a.stateEarly.down === false && a.ball && Number.isFinite(a.ball.y) && a.ballOut)) await fail(`snap ${r.snap}: api ${JSON.stringify(a)}`); ok(`snap ${r.snap} sample/state/ball API`);
+  if (r.snap === 11 && !Number.isFinite(r.downAt[r.ids[0]])) await fail(`snap 11: the carrier never stays down inside the window (hard on snap 11: knocked down past the sideline)`);
   if (!Number.isFinite(r.downAt[r.ids[0]])) { console.log(`TUNING snap ${r.snap}: carrier never stays down inside the window`); tuning.push(`snap ${r.snap} carrier never down`); }
   if (r.peakY > 4) { console.log(`TUNING snap ${r.snap}: a torso is launched to y ${r.peakY.toFixed(1)}`); tuning.push(`snap ${r.snap} launch y ${r.peakY.toFixed(1)}`); }
-  if ((r.snap === 1 || r.snap === 4) && !(r.endD <= 3.5)) await fail(`snap ${r.snap}: carrier ends ${r.endD.toFixed(2)} yd from the sim end spot (hard limit 3.5 on snaps 1 and 4)`);
+  if ([1, 4, 6].includes(r.snap) && !(r.endD <= 3.5)) await fail(`snap ${r.snap}: carrier ends ${r.endD.toFixed(2)} yd from the sim end spot (hard limit 3.5 on snaps 1, 4 and 6)`);
+  if (r.snap === 6 && !(r.reach <= 4)) await fail(`snap 6: pile reaches ${r.reach.toFixed(2)} yd from the sim end spot (hard limit 4)`);
   if (!(r.endD <= 3.5)) { console.log(`TUNING snap ${r.snap}: carrier ends ${r.endD.toFixed(2)} yd from the sim end spot (limit 3.5)`); tuning.push(`snap ${r.snap} end spot ${r.endD.toFixed(2)}`); }
   if (!(r.reach <= 4)) { console.log(`TUNING snap ${r.snap}: pile reaches ${r.reach.toFixed(2)} yd from the sim end spot (limit 4)`); tuning.push(`snap ${r.snap} camera reach ${r.reach.toFixed(2)}`); }
 }

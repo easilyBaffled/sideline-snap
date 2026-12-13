@@ -28,12 +28,14 @@ function spin(q0, q1, dt) {
 
 // Each piece's speed is capped at the actor's path speed + SLACK: the toy's pitch and lift swing limb centres much faster than the body travels.
 const SLACK = 3;
-function withVelocity(now, prev, dt, pathSpeed) {
+// carry scales the result (the TUNE knobs carrierCarry and tacklerCarry).
+function withVelocity(now, prev, dt, pathSpeed, carry = 1) {
   const cap = pathSpeed + SLACK;
   for (const n of PART_NAMES) {
     const s = now[n], o = prev[n];
     s.v = [(s.center[0] - o.center[0]) / dt, (s.center[1] - o.center[1]) / dt, (s.center[2] - o.center[2]) / dt];
     const m = Math.hypot(...s.v); if (m > cap) s.v = s.v.map((x) => x * cap / m);
+    if (carry !== 1) s.v = s.v.map((x) => x * carry);
     s.w = spin(o.q, s.q, dt);
   }
   return now;
@@ -176,7 +178,7 @@ export function bakeContact(sim, spec, actorFor, CANNON, opts = {}) {
           const lows = actors.map((a) => lowestBottom(a));
           sHand = actors.map((a) => { a.rootBone.matrixWorld.decompose(_v, _a, _w); return _w.toArray(); });
           const path = ids.map((id) => { const a = evalActor(sim.by[id], clock), b = evalActor(sim.by[id], prevClock); return { a, b, speed: Math.hypot(a.x - b.x, a.z - b.z) / (clock - prevClock) }; });
-          const segs = now.map((n, j) => withVelocity(n, prevSegs[j], dt, path[j].speed));
+          const segs = now.map((n, j) => withVelocity(n, prevSegs[j], dt, path[j].speed, j === 0 ? tune.carrierCarry : tune.tacklerCarry));
           const fix = cleanUp(segs, lows);
           if (opts.onHandoff) opts.onHandoff({ clock, prevClock, dt, ids, segs, prev: prevSegs, path, moved: fix.off.some((o) => o.some((x) => Math.abs(x) > 1e-9)), overlap: fix.overlap, off: fix.off });
           world = makeWorld(CANNON, tune, tContact);

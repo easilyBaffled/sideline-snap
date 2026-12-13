@@ -174,6 +174,13 @@ export function buildPlay(p) {
   const ol = actors.filter((a) => a.role === 'OL');
   const nearestOL = (z) => ol.reduce((m, o) => (Math.abs(o.z - z) < Math.abs(m.z - z) ? o : m));
   const tgtAt = (t) => { const k = evalKf(target.kf.slice().sort((a, b) => a.t - b.t), t); return k; };
+  // On a contact snap the baked pile slides on past the spot in the carrier's direction: pursuers headed for a spot ahead of him
+  // pull up further out (up to 4.2 yd instead of 2.6) so nobody stands in the fallen bodies.
+  const pileDir = (() => {
+    if (!(p.end && p.tackler && !p.td)) return null;
+    const a = tgtAt(endT - 0.2), b = tgtAt(endT - 0.12), l = Math.hypot(b.x - a.x, b.z - a.z);
+    return l > 0.05 ? [(b.x - a.x) / l, (b.z - a.z) / l] : null;
+  })();
   for (const a of actors.filter((a) => a.team === 'NE')) {
     const special = a.num === p.tackler || a.num === p.tackler2 || a.num === p.coverDB;
     if (a.role === 'DL' && !(p.wide96 && a.num === 96)) {
@@ -218,7 +225,8 @@ export function buildPlay(p) {
     const hitman = a.num === p.tackler || a.num === p.tackler2;
     const drop = a.role === 'LB' ? 4.5 : a.role === 'S' ? 5 : 3;
     const ang = (a.num * 1.7) % (Math.PI * 2);
-    const ox = endX + Math.cos(ang) * (a.num === p.tackler ? 0.5 : 2.6), oz = endZ + Math.sin(ang) * (a.num === p.tackler ? 0.4 : 2.6);
+    const ring = 2.6 + (pileDir && !hitman ? 1.6 * Math.max(0, Math.cos(ang) * pileDir[0] + Math.sin(ang) * pileDir[1]) : 0);
+    const ox = endX + Math.cos(ang) * (a.num === p.tackler ? 0.5 : ring), oz = endZ + Math.sin(ang) * (a.num === p.tackler ? 0.4 : ring);
     let t0 = Math.max(1.1, (p.kind === 'run' ? 0.7 : tc - 0.4)), from = { x: a.x + drop, z: a.z };
     if (hitman && Math.hypot(ox - from.x, oz - from.z) / Math.max(0.1, endT - t0) > HIT_RUN) { // too far to arrive at a human pace after the drop: pursue from the snap
       const dist0 = Math.hypot(ox - a.x, oz - a.z);

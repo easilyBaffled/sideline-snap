@@ -28,6 +28,10 @@ export const TUNE_DEFAULT = {
   spinTorso: 0.25,
   spinLimb: 0.45,
   vyCap: 0.8,
+  // Scale on the carrier's and the tacklers' handoff velocity (1 = the run-in's own speed). Per-snap knobs for a player the
+  // run-in brings into the hit faster than the fall can absorb.
+  carrierCarry: 1,
+  tacklerCarry: 1,
   // Joint cone limits (rad): swing cone and twist limit at the neck, shoulders and hips.
   coneNeckAngle: 0.55,
   coneNeckTwist: 0.4,
@@ -46,8 +50,15 @@ export const TUNE_DEFAULT = {
   fadeTime: 0.5,
 };
 
-// Per-snap overrides, keyed by snap index (0-based into DRIVE). Task 8 fills this in.
-export const TUNING = {};
+// Per-snap overrides, keyed by snap index (0-based into DRIVE). One entry per filmed finding (Task 8).
+export const TUNING = {
+  // Snap 6, QB scramble tackled by NE96: Eli hits the spot at a full 9.5 yd/s sprint and the side-on hit could not stop him;
+  // he rode over the tackler and ended 4.4 yd past the spot, where the pursuit converges on nobody. He gears down into the hit.
+  5: { carrierCarry: 0.7 },
+  // Snap 11, NE31 shoves NYG12 out of bounds: both reached the hit at a full run (tackler 9.5, carrier 5.9 yd/s), their feet
+  // gripped the turf and both somersaulted onto their heads and stayed there; the carrier never went down. Both ease into the shove.
+  10: { tacklerCarry: 0.6, carrierCarry: 0.5 },
+};
 
 function snapIndex(sim) {
   const i = DRIVE.indexOf(sim.p);

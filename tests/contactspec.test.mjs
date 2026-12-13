@@ -38,11 +38,18 @@ test('the first tackler launches 0.18 s before contact, and the tackler ids are 
   assert.equal(s.tacklers[0].id, 'NE37');
 });
 
-test('TUNE_DEFAULT holds the spike values and TUNING starts empty', () => {
+test('TUNE_DEFAULT holds the spike values; TUNING only touches contact snaps and merges over the defaults', () => {
   assert.equal(TUNE_DEFAULT.gravity, -15);
   assert.equal(TUNE_DEFAULT.massTorso, 30);
   assert.equal(TUNE_DEFAULT.hzHead, 3);
   assert.equal(TUNE_DEFAULT.fadeTo, 0.3);
-  assert.deepEqual(TUNING, {});
-  assert.equal(spec(0).tune.gravity, -15);
+  assert.equal(TUNE_DEFAULT.carrierCarry, 1); // the per-snap knobs are neutral by default
+  assert.equal(TUNE_DEFAULT.tacklerCarry, 1);
+  for (const k of Object.keys(TUNING)) assert.ok(spec(+k), `TUNING ${k} is a contact snap`);
+  for (const [k, o] of Object.entries(TUNING)) {
+    const t = spec(+k).tune;
+    for (const [n, v] of Object.entries(o)) { assert.ok(n in TUNE_DEFAULT, `TUNING ${k}.${n} is a TUNE key`); assert.equal(t[n], v); }
+    assert.equal(t.gravity, -15); // everything else stays the default
+  }
+  assert.equal(spec(0).tune.carrierCarry, 1);
 });
