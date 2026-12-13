@@ -724,5 +724,13 @@ window.__game = {
   start: () => startDrive(), tutorial: () => startTutorial(), capture, ready: () => readyToSnap(), buy: (id) => { toggle(G.loadout, id); if (G.phase === 'scout') showScout(); }, setZoom: (z) => (G.zoom = z), aimAt(x, y, z) { const p = photogPos(); G.yaw = Math.atan2(x - p.x, z - p.z); G.pitch = Math.atan2(y - EYE, Math.hypot(x - p.x, z - p.z)); },
   moveTo(x) { G.s = G.sTarget = trackS({ x }); }, moveEnd(z) { G.s = G.sTarget = trackS({ end: z }); },
   setSaver: (fn) => UI.setSaver(fn), states: () => states, photoCam, cam, VF: () => VF, info: () => ({ ...renderer.info.render, crowd: world.crowdCount, crowdTris: world.crowdTris }), endPlay, beginPlay, finishDrive, UI,
+  // actor hooks for tools/actor-check.mjs
+  actorFor: (id) => pool.get(id),
+  lowestPoint(id) { // lowest world y over the actor's skinned body vertices, skinning applied
+    const A = pool.get(id), m = A.rig.body, v = new THREE.Vector3(); let lo = Infinity;
+    A.group.updateMatrixWorld(true); m.skeleton.update();
+    for (let i = 0; i < m.geometry.attributes.position.count; i++) { m.getVertexPosition(i, v); v.applyMatrix4(m.matrixWorld); if (v.y < lo) lo = v.y; }
+    return lo;
+  },
 };
 boot().catch((e) => { console.error(e); document.getElementById('loading').innerHTML = '<div class="sub" style="padding:30px;text-align:center">COULD NOT LOAD THE STADIUM.<br>' + e.message + '</div>'; });

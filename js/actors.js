@@ -6,14 +6,19 @@ import { mergeGeometries } from '../vendor/addons/utils/BufferGeometryUtils.js';
 const helmetCache = new Map();
 import { TEAMS } from '../data/teams.js';
 import { isLoop } from './sim.js';
+import { Spring } from './curves.js';
 
 const SKINS = ['#f1c7a1', '#c98e62', '#7a4b2c'];
 const PAL = { turfShadow: '#2c6e45', ink: '#1b1a2e', white: '#f4f1e6', red: '#e8453c', stands: '#3a3f6b' };
 export const SCALE = 2.65;
+const HIPS = 1.05; // the pivot group sits at hip height, so toy pitch/lift/squash turn the body about the hips
+const FEET_PER_LEG = 0.176; // the Kenney rig's feet sit this far (before SCALE) under the turf per unit of leg stretch
 const toonCache = new Map();
 const AXIS_L = new THREE.Vector3(1, 0, 0), AXIS_R = new THREE.Vector3(-1, 0, 0); // arms point along +x / -x in the bind pose
 const _p = new THREE.Vector3(), _d = new THREE.Vector3(), _a = new THREE.Vector3(), _q = new THREE.Quaternion(), _aim = new THREE.Quaternion();
 const toonC = (c) => { if (!toonCache.has(c)) toonCache.set(c, plainToon(c)); return toonCache.get(c); };
+const _e = new THREE.Euler(), _tq = new THREE.Quaternion(), _m = new THREE.Matrix4(), _m2 = new THREE.Matrix4(), _s = new THREE.Vector3();
+const PART_NAMES = ['torso', 'head', 'arm-left', 'arm-right', 'leg-left', 'leg-right'];
 let shadowGeo, shadowMat;
 
 export class Actor {
@@ -22,7 +27,8 @@ export class Actor {
     const rig = cloneRig();
     this.rig = rig; this.bones = rig.bones;
     this.group = new THREE.Group();
-    this.group.add(rig.root);
+    this.pivot = new THREE.Group(); this.pivot.position.y = HIPS; // group (feet) > pivot (hips) > rig.root
+    this.group.add(this.pivot); this.pivot.add(rig.root);
     rig.root.scale.setScalar(SCALE);
     this.mixer = new THREE.AnimationMixer(rig.root);
     this.actions = {}; this.cur = null;
@@ -60,8 +66,11 @@ export class Actor {
     this.legS = big ? 1.35 : 1.5;
     this.torsoS = big ? new THREE.Vector3(1.42, 1.18, 1.38) : new THREE.Vector3(1.1, 1.25, 1.1);
     if (kind !== 'player') { this.legS = 1.45; this.torsoS = new THREE.Vector3(1.05, 1.2, 1.05); }
+    this.restRootY = -HIPS + FEET_PER_LEG * (this.legS - 1) * SCALE; // feet fix: lift the rig so the stretched legs end on the turf
+    rig.root.position.y = this.restRootY;
     if (!shadowGeo) { shadowGeo = new THREE.CircleGeometry(0.75, 20); shadowGeo.rotateX(-Math.PI / 2); shadowMat = new THREE.MeshBasicMaterial({ color: PAL.turfShadow, transparent: true, opacity: 0.85, depthWrite: false }); }
     this.shadow = new THREE.Mesh(shadowGeo, shadowMat); this.shadow.position.y = 0.025; this.shadow.scale.set(big ? 1.25 : 1, 1, big ? 1.1 : 0.85);
+    this.shadowS = this.shadow.scale.clone();
     this.group.add(this.shadow);
   }
 
@@ -123,13 +132,11 @@ export class Actor {
   apply(st, tell, react) {
     this.group.position.set(st.x, 0, st.z);
     this.group.rotation.y = st.f;
+    this.resetPose();
     const speed = st.anim === 'sprint' ? 1.25 : 1;
     this.play(st.anim, st.animT * speed);
     const b = this.bones;
-    b['leg-left'].scale.set(1, this.legS, 1); b['leg-right'].scale.set(1, this.legS, 1);
-    b.torso.scale.copy(this.torsoS);
-    b.torso.position.y += this.torsoBind.y * (this.legS - 1);
-    if (this.helmet) this.helmet.scale.set(1 / this.torsoS.x * 1.05, 1 / this.torsoS.y * 1.08, 1 / this.torsoS.z * 1.05);
+    this.applyScales();
     if (st.pre && tell) {
       b.torso.rotation.x += tell.lean || 0;
       b.head.rotation.y += tell.look || 0;
@@ -137,6 +144,96 @@ export class Actor {
     }
     this.shadow.visible = st.anim !== 'die' || st.animT < 0.6;
     if (react) this.react(react);
+  }
+
+  // Back to the ordinary upright pose: pivot at the hips, rig root under it (undoes applyToy and applyBaked), shadow under the feet.
+  resetPose() {
+    const p = this.pivot, r = this.rig.root;
+    p.position.set(0, HIPS, 0); p.rotation.set(0, 0, 0); p.scale.set(1, 1, 1);
+    r.position.set(0, this.restRootY, 0); r.quaternion.set(0, 0, 0, 1); r.scale.setScalar(SCALE);
+    this.shadow.position.set(0, 0.025, 0); this.shadow.scale.copy(this.shadowS);
+  }
+
+  // Player proportions: stretched legs, wide torso, helmet scaled back so it stays its own size.
+  applyScales() {
+    const b = this.bones;
+    b['leg-left'].scale.set(1, this.legS, 1); b['leg-right'].scale.set(1, this.legS, 1);
+    b.torso.scale.copy(this.torsoS);
+    b.torso.position.y += this.torsoBind.y * (this.legS - 1);
+    if (this.helmet) this.helmet.scale.set(1 / this.torsoS.x * 1.05, 1 / this.torsoS.y * 1.08, 1 / this.torsoS.z * 1.05);
+  }
+
+  // Toy posing over the current clip (call after apply()). toy = toyTargets() output; springs = a per-actor object the
+  // caller keeps between calls (one Spring per channel, made on first use). Springs chase the keyed angles and blend over the clip by w;
+  // pitch/lift/squash go on the hips pivot, squash preserving volume.
+  applyToy(toy, springs, dt) {
+    const b = this.bones, w = toy.w;
+    const S = (n, v, hz, d) => (springs[n] || (springs[n] = new Spring(hz, d, v))).step(v, dt);
+    const lerpE = (bone, ex, ey, ez) => { _e.set(ex, ey, ez); _tq.setFromEuler(_e); bone.quaternion.slerp(_tq, w); };
+    lerpE(b['arm-left'], 0, S('alY', toy.alY, 5, 0.45), S('alZ', toy.alZ, 5, 0.45));
+    lerpE(b['arm-right'], 0, S('arY', toy.arY, 5, 0.45), S('arZ', toy.arZ, 5, 0.45));
+    lerpE(b['leg-left'], S('ll', toy.ll, 8, 0.4), 0, 0); lerpE(b['leg-right'], S('lr', toy.lr, 8, 0.4), 0, 0);
+    b.head.rotation.x += S('head', toy.head, 5, 0.25) * w;
+    const sq = S('sq', toy.sq, 8, 0.55);
+    this.pivot.rotation.set(toy.pitch * w, 0, 0);
+    this.pivot.position.y = HIPS + toy.lift * w;
+    this.pivot.scale.set(1 / Math.sqrt(sq), sq, 1 / Math.sqrt(sq));
+    this.shadow.scale.x = this.shadowS.x * (1 + Math.abs(Math.sin(this.pivot.rotation.x)) * 0.6);
+  }
+
+  // Baked posing. frame = { root:{p,q}, bones:{ [part]: [x,y,z,w] } }; root is the rig root's WORLD transform (scale stays SCALE).
+  // The rig root stays under the pivot (so the next apply() only has to resetPose()): the pivot is set to its rest pose, then the root's
+  // local transform is inv(pivot.matrixWorld) * worldTransform. Needs the group's transform to be current, so it is updated here.
+  applyBaked(frame) {
+    this.resetPose();
+    const b = this.bones;
+    for (const n of ['arm-left', 'arm-right']) { b[n].quaternion.copy(this.armBind[n]); b[n].scale.set(1, 1, 1); }
+    b.torso.position.copy(this.torsoBind); b.torso.quaternion.copy(this.torsoQ); b.head.quaternion.copy(this.headQ);
+    this.applyScales();
+    for (const n in frame.bones) b[n].quaternion.fromArray(frame.bones[n]);
+    this.group.updateMatrixWorld(true);
+    const r = this.rig.root;
+    _m.compose(_p.fromArray(frame.root.p), _tq.fromArray(frame.root.q), _s.setScalar(SCALE));
+    _m.premultiply(_m2.copy(this.pivot.matrixWorld).invert());
+    _m.decompose(r.position, r.quaternion, r.scale);
+    r.updateMatrixWorld(true);
+    // shadow under the torso, on the turf
+    b.torso.getWorldPosition(_p); this.group.worldToLocal(_p);
+    this.shadow.position.set(_p.x, 0.025, _p.z);
+    _p.set(0, 1, 0).applyQuaternion(b.torso.getWorldQuaternion(_tq)); // how upright the torso is: flat bodies cast a wider shadow
+    this.shadow.scale.x = this.shadowS.x * (1 + (1 - Math.abs(_p.y)) * 0.6);
+  }
+
+  // Bind-pose vertex box per bone (in the bone's own frame), from the vertices that bone owns most. Computed once.
+  boneBoxes() {
+    if (this._boxes) return this._boxes;
+    const out = {}, v = new THREE.Vector3();
+    for (const m of [this.rig.body, this.rig.head]) {
+      const sk = m.skeleton, g = m.geometry, P = g.attributes.position, I = g.attributes.skinIndex, W = g.attributes.skinWeight;
+      for (let i = 0; i < P.count; i++) {
+        let j = 0, w = -1; for (let k = 0; k < 4; k++) if (W.getComponent(i, k) > w) { w = W.getComponent(i, k); j = I.getComponent(i, k); }
+        const n = sk.bones[j].name; if (!PART_NAMES.includes(n)) continue;
+        v.fromBufferAttribute(P, i).applyMatrix4(sk.boneInverses[j]); (out[n] ||= new THREE.Box3()).expandByPoint(v);
+      }
+    }
+    return (this._boxes = out);
+  }
+
+  // The current pose as Task 3's Segs, on plain arrays. v and w stay zero (the bake fills them from consecutive steps).
+  // Head: the helmet's bounds as a sphere (refs have no helmet: their head bone's vertex box).
+  segments() {
+    this.group.updateMatrixWorld(true);
+    const boxes = this.boneBoxes(), out = {}, pos = new THREE.Vector3(), q = new THREE.Quaternion(), sc = new THREE.Vector3(), c = new THREE.Vector3(), h = new THREE.Vector3();
+    for (const n of PART_NAMES) {
+      const bone = this.bones[n]; bone.matrixWorld.decompose(pos, q, sc);
+      if (n === 'head' && this.helmet) {
+        const hb = new THREE.Box3().setFromObject(this.helmet); hb.getCenter(c); hb.getSize(h);
+        const r = Math.min(h.x, h.y, h.z) / 2 * 0.92; h.set(r, r, r);
+      } else { const bx = boxes[n]; bx.getCenter(c).applyMatrix4(bone.matrixWorld); bx.getSize(h).multiply(sc).multiplyScalar(0.5); }
+      out[n] = { pivot: pos.toArray(), q: q.toArray(), center: c.toArray(), half: h.toArray(), v: [0, 0, 0], w: [0, 0, 0] };
+    }
+    out.torso.torsoLocalQ = this.bones.torso.quaternion.toArray();
+    return out;
   }
 
   // Ball reaction on the one-bone rig: helmet finds the ball, torso twists to it, arms aim and stretch at it.
