@@ -7,3 +7,4 @@
 - **Play data:** nflverse play_by_play_2007 (Super Bowl XLII, final Giants drive), roster_2007 and teams_colors_logos. Choreography is authored to match each play's description.
 - **Sound:** synthesized in the browser with WebAudio.
 - No NFL logos are drawn. Team names, colors and player names are real; this build is meant for a small private group.
+- **Physics:** cannon-es 0.20.0 (vendor/cannon-es.js, dist/cannon-es.js), MIT, by pmndrs. https://github.com/pmndrs/cannon-es
