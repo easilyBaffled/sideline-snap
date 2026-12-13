@@ -10,9 +10,12 @@ import { Sound } from './sound.js';
 import * as UI from './ui.js';
 import { newLoadout, toggle, has } from './energy.js';
 import { tendencyFor } from '../data/tendencies.js';
+import { contactSpec } from './contactspec.js';
+import { bakeContact, sampleBake, bakeState, bakeBall } from './contact.js';
 
 const Q = new URLSearchParams(location.search);
 const TEST = Q.has('test');
+const SYNC_BAKE = TEST && !Q.has('asyncbake'); // tools call ready() right after beginPlay, so test pages bake inside beginPlay
 const $ = (id) => document.getElementById(id);
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const lerp = (a, b, k) => a + (b - a) * k;
@@ -63,6 +66,9 @@ const sound = new Sound();
 const pool = new Map();
 let rival, ball, world, fx;
 let states = {};
+// cannon-es is only needed for the contact bake: load it in the background, never block boot on it
+let CANNON = null;
+const cannonP = import('../vendor/cannon-es.js').then((m) => (CANNON = m), (e) => { console.warn('contact physics unavailable', e); return null; });
 
 function actorFor(spec) {
   let A = pool.get(spec.id);
@@ -99,9 +105,15 @@ function rivalWorld(s) { const p = trackPos(s); return p.end ? { x: p.x + 2.2, z
 function poseAt(t) {
   const sim = G.sim; states = {};
   for (const A of pool.values()) A.group.visible = false;
+  const bk = G.bake && G.bake.idx === G.idx && t >= G.bake.t0 && t <= G.bake.t1 ? G.bake : null; // contact recording, inside its window
   for (const a of sim.actors) {
-    const A = actorFor(a), st = evalActor(a, t);
-    A.group.visible = true; A.apply(st, a, reactFor(a, st, t));
+    const A = actorFor(a); let st = evalActor(a, t);
+    const fr = bk && bk.ids.includes(a.id) ? sampleBake(bk, a.id, t) : null;
+    A.group.visible = true;
+    if (fr) { // baked body: the recording drives the pose and where he stands, and a lying player grades as down
+      const bs = bakeState(bk, a.id, t);
+      A.applyBaked(fr); st = { ...st, x: bs.x, z: bs.z, ...(bs.down ? { anim: 'die' } : {}) };
+    } else A.apply(st, a, reactFor(a, st, t));
     states[a.id] = { ...st, id: a.id, num: a.num, team: a.team, name: a.name, vis: true,
       who: a.team === 'REF' ? 'The ' + a.name.toLowerCase() : `#${a.num} ${a.name}` };
   }
@@ -110,14 +122,15 @@ function poseAt(t) {
   let rs = lerp(G.rivalFrom, G.rivalTo, k);
   if (G.phase !== 'title' && Math.abs(rs - G.s) < 3.5) rs = G.s + (rs >= G.s ? 3.5 : -3.5); // she won't stand on top of you
   const rp = rivalWorld(rs);
-  const b = sim.ballAt(t);
+  const bb = bk && bakeBall(bk, t), bp = bk && bakeBall(bk, t - 0.02);
+  const b = bb ? { ...sim.ballAt(t), ...bb } : sim.ballAt(t);
   const face = Math.atan2(b.x - rp.x, b.z - rp.z);
   rival.group.visible = true;
   rival.apply({ x: rp.x, z: rp.z, f: face, anim: k < 1 && Math.abs(G.rivalTo - G.rivalFrom) > 1 ? 'sprint' : 'holding-both', animT: t + 10, pre: false });
   rival.cam.visible = true;
   states.RIVAL = { x: rp.x, z: rp.z, f: face, anim: 'idle', id: 'RIVAL', num: -1, team: 'PH', vis: true, who: 'Your rival' };
   // ball
-  ball.apply(b, t, sim.ballAt(t - 0.02)); G.ball = b;
+  ball.apply(b, t, bp ? { ...sim.ballAt(t - 0.02), ...bp } : sim.ballAt(t - 0.02)); G.ball = b;
   // fx
   fx.star.visible = false; fx.lines.visible = false;
   for (const pk of sim.peaks) {
@@ -366,7 +379,7 @@ function editorTip(i) {
 
 // ---------- flow ----------
 function beginPlay(i) {
-  G.idx = i; G.sim = buildPlay(DRIVE[i]);
+  G.idx = i; G.sim = buildPlay(DRIVE[i]); G.bake = null; G.bakeWait = false; G.bakePending = null; G.bakeSeq = (G.bakeSeq || 0) + 1;
   const p = G.sim.p;
   G.s = G.sTarget = trackS({ x: 50 - p.yl }); // every snap starts with you level with the ball
   G.pre = TEST ? 7 : p.noHuddle ? 5.5 : 7.5;
@@ -377,17 +390,40 @@ function beginPlay(i) {
   sound.crowdLevel(p.thirdDown ? 0.6 : 0.3, 1.2);
   UI.hud(true); layout(); UI.setBug(GAME, p, G.score); UI.renderReads(G.reads, 2, G.intel); UI.resetFilm(FRAMES); UI.loadoutIcons([]);
   UI.tip(null);
+  prepareContact(i);
   showScout();
+}
+
+// ---------- contact bake: recorded once while you scout, played back in poseAt ----------
+// A bake only lands if the snap it was made for is still the current one (the seq changes on every beginPlay).
+function prepareContact(i) {
+  const sim = G.sim, seq = G.bakeSeq, spec = contactSpec(sim);
+  if (!spec) return;
+  const run = () => {
+    if (seq !== G.bakeSeq) return null; // left the snap (SKIP, drive over) before the bake started
+    const bake = bakeContact(sim, spec, actorFor, CANNON); bake.idx = i; G.bake = bake; return bake;
+  };
+  const fail = (e) => { console.warn('contact bake failed, playing the snap unbaked', e); if (seq === G.bakeSeq) G.bake = null; };
+  if (SYNC_BAKE && CANNON) { try { run(); } catch (e) { fail(e); } return; }
+  G.bakeWait = true;
+  G.bakePending = (async () => {
+    try {
+      await cannonP; if (!CANNON) throw new Error('cannon-es did not load');
+      await new Promise((r) => setTimeout(r, 30)); // let the scouting screen paint before the busy part
+      run();
+    } catch (e) { fail(e); }
+    if (seq === G.bakeSeq) { G.bakeWait = false; G.bakePending = null; if (G.phase === 'scout') showScout(); }
+  })();
 }
 
 // ---------- the scouting step: clock frozen, spend energy, then READY ----------
 function showScout() {
   const p = G.sim.p;
-  UI.showScout({ play: p, idx: G.idx, total: DRIVE.length, loadout: G.loadout, tip: G.tut ? null : editorTip(G.idx), tendency: tendencyFor(p), booth: p.booth, free: !!G.tut },
+  UI.showScout({ play: p, idx: G.idx, total: DRIVE.length, loadout: G.loadout, pending: G.bakeWait, tip: G.tut ? null : editorTip(G.idx), tendency: tendencyFor(p), booth: p.booth, free: !!G.tut },
     (id) => { toggle(G.loadout, id); showScout(); }, readyToSnap, () => UI.showBinder(store, showScout));
 }
 function readyToSnap() {
-  if (G.phase !== 'scout') return;
+  if (G.phase !== 'scout' || G.bakeWait) return; // READY waits for the contact bake
   if (G.tut && G.loadout.owned.size === 0) { UI.banner('BUY A CARD FIRST'); return; }
   const p = G.sim.p;
   G.intel = [];
@@ -708,6 +744,7 @@ async function boot() {
   ball = new Ball(); scene.add(ball.group);
   // pre-build every actor used in the drive so nothing hitches mid-drive
   for (const p of DRIVE) for (const a of buildPlay(p).actors) actorFor(a);
+  if (SYNC_BAKE) await cannonP;
   G.score = { ...GAME.score };
   G.phase = 'title'; G.sim = buildPlay(DRIVE[0]); G.rivalFrom = G.rivalTo = rivalSpot(0);
   update(0); setOutlines(cam, 2.6, H); renderer.compile(scene, cam);
@@ -725,6 +762,7 @@ window.__game = {
   moveTo(x) { G.s = G.sTarget = trackS({ x }); }, moveEnd(z) { G.s = G.sTarget = trackS({ end: z }); },
   setSaver: (fn) => UI.setSaver(fn), states: () => states, photoCam, cam, VF: () => VF, info: () => ({ ...renderer.info.render, crowd: world.crowdCount, crowdTris: world.crowdTris }), endPlay, beginPlay, finishDrive, UI,
   // actor hooks for tools/actor-check.mjs
+  bake: () => G.bake || null, bakeReady: () => G.bakePending || Promise.resolve(), rivalShot,
   actorFor: (id) => pool.get(id),
   lowestPoint(id) { // lowest world y over the actor's skinned body vertices, skinning applied
     const A = pool.get(id), m = A.rig.body, v = new THREE.Vector3(); let lo = Infinity;

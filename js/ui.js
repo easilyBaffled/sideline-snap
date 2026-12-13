@@ -343,7 +343,7 @@ export function showBinder(store, onClose) {
 
 // ---------- the scouting step: a clipboard over the frozen field ----------
 export function showScout(o, onToggle, onReady, onBinder) {
-  const { play: p, idx, total, loadout: L, tip, tendency, booth, free } = o;
+  const { play: p, idx, total, loadout: L, tip, tendency, booth, free, pending } = o;
   const pool = free ? ENERGY_POOL : ENERGY_POOL;
   const used = free ? 0 : ENERGY_POOL - L.left;
   const bars = Array.from({ length: pool }, (_, i) => `<i class="${i < pool - used ? 'on' : ''}"></i>`).join('');
@@ -366,6 +366,7 @@ export function showScout(o, onToggle, onReady, onBinder) {
       <div style="display:flex;gap:8px;margin-top:9px">${btn('scoutBinder', 'BINDER', 'alt')}${btn('readyBtn', 'READY ▶')}</div>
     </div></div>`, 'dim', 'flex-end');
   $('readyBtn').style.flex = '1';
+  if (pending) { $('readyBtn').textContent = '…'; $('readyBtn').style.opacity = '.55'; } // the contact bake is still running
   document.querySelectorAll('#scout .scard').forEach((b) => b.addEventListener('click', () => onToggle(b.dataset.id)));
   on('readyBtn', onReady);
   on('scoutBinder', onBinder);
