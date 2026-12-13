@@ -60,6 +60,7 @@ export class Actor {
       this.buildHelmet(skin); this.buildPads(big);
     }
     if (kind === 'photog') this.buildCamera();
+    this.rootBone = rig.root.getObjectByName('root'); // the clips bob this bone (sprint, die...); baked frames fold its offset into the root transform
     this.torsoBind = this.bones.torso.position.clone();
     this.torsoQ = this.bones.torso.quaternion.clone(); this.headQ = this.bones.head.quaternion.clone();
     this.armBind = { 'arm-left': this.bones['arm-left'].quaternion.clone(), 'arm-right': this.bones['arm-right'].quaternion.clone() };
@@ -125,6 +126,7 @@ export class Actor {
     this.bones.torso.position.copy(this.torsoBind);
     this.bones.torso.quaternion.copy(this.torsoQ); this.bones.head.quaternion.copy(this.headQ);
     for (const n of ['arm-left', 'arm-right']) { this.bones[n].quaternion.copy(this.armBind[n]); this.bones[n].scale.set(1, 1, 1); }
+    this.bones['leg-left'].quaternion.set(0, 0, 0, 1); this.bones['leg-right'].quaternion.set(0, 0, 0, 1); // clips without leg tracks must not inherit a baked or toy leg pose
     this.mixer.update(0);
   }
 
@@ -181,19 +183,21 @@ export class Actor {
     this.shadow.scale.x = this.shadowS.x * (1 + Math.abs(Math.sin(this.pivot.rotation.x)) * 0.6);
   }
 
-  // Baked posing. frame = { root:{p,q}, bones:{ [part]: [x,y,z,w] } }; root is the rig root's WORLD transform (scale stays SCALE).
+  // Baked posing. frame = { root:{p,q,s?}, bones:{ [part]: [x,y,z,w] } }; root is the WORLD transform of the 'root' bone (the rig root plus the clip's bob) (s = world scale, default SCALE on all axes).
   // The rig root stays under the pivot (so the next apply() only has to resetPose()): the pivot is set to its rest pose, then the root's
   // local transform is inv(pivot.matrixWorld) * worldTransform. Needs the group's transform to be current, so it is updated here.
   applyBaked(frame) {
     this.resetPose();
     const b = this.bones;
+    this.rootBone.position.set(0, 0, 0); this.rootBone.quaternion.set(0, 0, 0, 1); this.rootBone.scale.set(1, 1, 1);
     for (const n of ['arm-left', 'arm-right']) { b[n].quaternion.copy(this.armBind[n]); b[n].scale.set(1, 1, 1); }
     b.torso.position.copy(this.torsoBind); b.torso.quaternion.copy(this.torsoQ); b.head.quaternion.copy(this.headQ);
     this.applyScales();
-    for (const n in frame.bones) b[n].quaternion.fromArray(frame.bones[n]);
+    for (const n in frame.bones) b[n].quaternion.fromArray(frame.bones[n]); // all six parts in a baked frame, so legs get reset too
+    this.shadow.visible = true;
     this.group.updateMatrixWorld(true);
     const r = this.rig.root;
-    _m.compose(_p.fromArray(frame.root.p), _tq.fromArray(frame.root.q), _s.setScalar(SCALE));
+    _m.compose(_p.fromArray(frame.root.p), _tq.fromArray(frame.root.q), frame.root.s ? _s.fromArray(frame.root.s) : _s.setScalar(SCALE));
     _m.premultiply(_m2.copy(this.pivot.matrixWorld).invert());
     _m.decompose(r.position, r.quaternion, r.scale);
     r.updateMatrixWorld(true);

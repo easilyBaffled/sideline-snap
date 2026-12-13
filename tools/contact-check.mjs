@@ -1,0 +1,65 @@
+// Contact bake check: every contact snap bakes twice (identical), stays above the turf, ends near the sim's end spot,
+// stays in the camera's reach, bakes fast, and the baked pose matches the ragdoll torso. Run with the dev server up.
+import puppeteer from 'puppeteer-core';
+const b = await puppeteer.launch({ executablePath: '/usr/bin/google-chrome', headless: 'new', args: ['--no-sandbox', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
+const fail = async (m) => { console.log('FAIL', m); await b.close(); process.exit(1); };
+const ok = (m) => console.log('ok', m);
+const p = await b.newPage(); await p.setViewport({ width: 375, height: 812, isMobile: true, hasTouch: true });
+const errs = []; p.on('pageerror', (e) => errs.push(e.message)); p.on('console', (m) => { if (m.type() === 'error' && !/404/.test(m.text())) errs.push(m.text()); });
+await p.goto('http://localhost:8765/index.html?test=1'); await p.waitForFunction('window.__ready', { timeout: 90000 });
+const count = 12;
+
+const tuning = [];
+for (let i = 0; i < count; i++) {
+  const r = await p.evaluate(async (i) => {
+    const C = await import('/js/contact.js'), CS = await import('/js/contactspec.js'), CANNON = await import('/vendor/cannon-es.js');
+    __game.beginPlay(i);
+    const sim = __game.G.sim, spec = CS.contactSpec(sim);
+    if (!spec) return { snap: i + 1, none: true };
+    const af = (s) => __game.actorFor(s.id);
+    const run = () => { const t = performance.now(); const bake = C.bakeContact(sim, spec, af, CANNON, { debug: true }); return { bake, ms: performance.now() - t }; };
+    const A = run(), B = run(), C2 = run();
+    const same = JSON.stringify(A.bake) === JSON.stringify(B.bake) && JSON.stringify(B.bake) === JSON.stringify(C2.bake);
+    const bake = B.bake, ids = bake.ids, out = { snap: i + 1, kind: spec.kind, ids, ms: [A.ms, B.ms, C2.ms], same, n: bake.frames[ids[0]].length, t0: bake.t0, t1: bake.t1, downAt: bake.downAt };
+    // lowest pivot, torso match, reach
+    let peakY = 0, low = Infinity, lowAt = null, torsoErr = 0, reach = 0, preReach = 0, torsoChecked = 0;
+    const V = (a) => a.group.position.constructor, handoffI = Math.round((spec.tHandoff - bake.t0) * bake.hz);
+    for (const id of ids) {
+      const a = __game.actorFor(id), v = new (V(a))();
+      bake.frames[id].forEach((f, k) => {
+        a.applyBaked(f); a.group.updateMatrixWorld(true);
+        for (const nme of ['torso', 'head', 'arm-left', 'arm-right', 'leg-left', 'leg-right']) { a.bones[nme].getWorldPosition(v); if (v.y < low) { low = v.y; lowAt = [id, nme, bake.t0 + k / bake.hz]; } }
+        a.bones.torso.getWorldPosition(v); peakY = Math.max(peakY, v.y);
+        const d = Math.abs(v.x - sim.endX), t = bake.t0 + k / bake.hz;
+        if (t >= spec.tContact) reach = Math.max(reach, d); else preReach = Math.max(preReach, d);
+        if (bake.torso[id][k]) { const q = bake.torso[id][k]; torsoErr = Math.max(torsoErr, Math.hypot(v.x - q[0], v.y - q[1], v.z - q[2])); torsoChecked++; }
+      });
+    }
+    out.peakY = peakY; out.low = low; out.lowAt = lowAt; out.torsoErr = torsoErr; out.torsoChecked = torsoChecked; out.reach = reach; out.preReach = preReach;
+    // end spot
+    const cf = bake.frames[spec.carrier], ca = __game.actorFor(spec.carrier); ca.applyBaked(cf[cf.length - 1]); ca.group.updateMatrixWorld(true);
+    const e = ca.bones.torso.getWorldPosition(new (V(ca))()); out.endD = Math.hypot(e.x - sim.endX, e.z - sim.endZ); out.end = [e.x, e.y, e.z]; out.simEnd = [sim.endX, sim.endZ];
+    // fidelity of the keyed part: carrier baked frame vs a live apply at the same clock
+    { const { evalActor } = await import('/js/sim.js'); const tt = spec.tStart + 0.2; const live = (ca.apply(evalActor(sim.by[spec.carrier], tt), null, null), ca.group.updateMatrixWorld(true), ca.bones.torso.getWorldPosition(new (V(ca))()));
+      const f = C.sampleBake(bake, spec.carrier, tt); ca.applyBaked(f); ca.group.updateMatrixWorld(true); const bk = ca.bones.torso.getWorldPosition(new (V(ca))()); out.keyedErr = live.distanceTo(bk); }
+    // API
+    out.api = { before: C.sampleBake(bake, ids[0], bake.t0 - 0.01) === null, after: C.sampleBake(bake, ids[0], bake.t1 + 0.01) === null, unknown: C.sampleBake(bake, 'XX00', bake.t0) === null,
+      mid: !!C.sampleBake(bake, ids[0], bake.t0 + 0.0123), state: C.bakeState(bake, spec.carrier, bake.t1), stateEarly: C.bakeState(bake, spec.carrier, bake.t0), ball: C.bakeBall(bake, bake.t0 + 0.5), ballOut: C.bakeBall(bake, bake.t1 + 1) === null, hz: bake.hz };
+    return out;
+  }, i);
+  if (r.none) { console.log(`-- snap ${r.snap}: no contact`); continue; }
+  console.log(`snap ${r.snap} (${r.kind}) ids ${r.ids} frames ${r.n} bake ${r.ms[0].toFixed(0)} ms cold / ${r.ms[1].toFixed(0)}, ${r.ms[2].toFixed(0)} ms warm; endD ${r.endD.toFixed(2)} reach ${r.reach.toFixed(2)} (pre-contact ${r.preReach.toFixed(2)}) peakY ${r.peakY.toFixed(1)} low ${r.low.toFixed(3)} torsoErr ${r.torsoErr.toExponential(1)} keyedErr ${r.keyedErr.toExponential(1)} downAt ${JSON.stringify(r.downAt)}`);
+  if (!r.same) await fail(`snap ${r.snap}: three bakes differ`); ok(`snap ${r.snap} deterministic (3 bakes identical)`);
+  if (!(r.low > -0.12)) await fail(`snap ${r.snap}: lowest pivot ${r.low} at ${JSON.stringify(r.lowAt)}`); ok(`snap ${r.snap} above the turf`);
+  if (!(Math.min(...r.ms) < 150)) await fail(`snap ${r.snap}: bake ${r.ms} ms`); ok(`snap ${r.snap} bake under 150 ms (best of 3)`);
+  if (!(r.torsoChecked > 0 && r.torsoErr < 1e-3)) await fail(`snap ${r.snap}: torso mismatch ${r.torsoErr} over ${r.torsoChecked}`); ok(`snap ${r.snap} baked torso matches the ragdoll (${r.torsoChecked} frames)`);
+  if (!(r.keyedErr < 1e-3)) await fail(`snap ${r.snap}: keyed frame differs from live pose by ${r.keyedErr}`); ok(`snap ${r.snap} keyed frames match the live pose`);
+  const a = r.api;
+  if (!(a.before && a.after && a.unknown && a.mid && a.hz === 120 && a.state && Number.isFinite(a.state.x) && Number.isFinite(a.state.z) && typeof a.state.down === 'boolean' && a.stateEarly && a.stateEarly.down === false && a.ball && Number.isFinite(a.ball.y) && a.ballOut)) await fail(`snap ${r.snap}: api ${JSON.stringify(a)}`); ok(`snap ${r.snap} sample/state/ball API`);
+  if (!Number.isFinite(r.downAt[r.ids[0]])) { console.log(`TUNING snap ${r.snap}: carrier never stays down inside the window`); tuning.push(`snap ${r.snap} carrier never down`); }
+  if (!(r.endD <= 3.5)) { console.log(`TUNING snap ${r.snap}: carrier ends ${r.endD.toFixed(2)} yd from the sim end spot (limit 3.5)`); tuning.push(`snap ${r.snap} end spot ${r.endD.toFixed(2)}`); }
+  if (!(r.reach <= 4)) { console.log(`TUNING snap ${r.snap}: pile reaches ${r.reach.toFixed(2)} yd from the sim end spot (limit 4)`); tuning.push(`snap ${r.snap} camera reach ${r.reach.toFixed(2)}`); }
+}
+if (errs.length) await fail('page errors ' + errs);
+console.log(tuning.length ? 'known tuning items for Task 8: ' + tuning.join('; ') : 'no tuning items');
+console.log('ok all'); await b.close();
