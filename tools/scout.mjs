@@ -6,7 +6,7 @@ const errs=[]; p.on('pageerror',e=>errs.push(e.message)); p.on('console',m=>{ if
 const fail = async (m) => { console.log('FAIL', m); await b.close(); process.exit(1); };
 const ok = (m) => console.log('ok', m);
 await p.goto('http://localhost:8765/index.html?test=1'); await p.waitForFunction('window.__ready',{timeout:90000}); await p.evaluate(()=>{ __game.store.speed = 1; });
-await p.click('#startBtn');
+await p.evaluate(() => __game.start()); // a normal drive start (PLAY's quick start skips snap 1's scouting; tools/quick.mjs covers it)
 // (a) frozen scouting phase
 let r = await p.evaluate(() => { const G = __game.G, t0 = G.t; __game.step(1/30, 60); return [G.phase, t0, G.t]; });
 if (r[0] !== 'scout' || r[1] !== r[2]) await fail('(a) phase/clock ' + JSON.stringify(r)); ok('(a) scout phase, clock frozen');

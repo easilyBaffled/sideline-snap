@@ -15,7 +15,7 @@ const check = async (name) => console.log(name, JSON.stringify(await p.evaluate(
   return { scroll: document.documentElement.scrollHeight - H, overflow: bad.slice(0, 5), smallTargets: small };
 })));
 await check('title');
-await p.click('#startBtn'); await check('scout'); await p.evaluate(() => { __game.buy('booth'); __game.buy('tendency'); }); await check('scout-bought'); await p.click('#readyBtn'); await p.evaluate(() => __game.step(1/30, 10)); await check('presnap');
+await p.evaluate(() => __game.start()); await check('scout'); await p.evaluate(() => { __game.buy('booth'); __game.buy('tendency'); }); await check('scout-bought'); await p.click('#readyBtn'); await p.evaluate(() => __game.step(1/30, 10)); await check('presnap');
 for (let i = 0; i < 12; i++) {
   await p.evaluate(() => { const g = __game, G = g.G; g.ready(); g.step(1/30, Math.round((G.sim.mainPeak.t - G.t) * 30)); g.capture(); let n = 0; while (G.phase !== 'sheet' && n++ < 200) g.step(1/30, 10); });
   if (i === 0) await check('sheet');

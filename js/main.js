@@ -382,7 +382,7 @@ function editorTip(i) {
 }
 
 // ---------- flow ----------
-function beginPlay(i) {
+function beginPlay(i, quick = false) {
   G.idx = i; G.sim = buildPlay(DRIVE[i]); G.bake = null; G.bakeWait = false; G.bakePending = null; G.bakeSeq = (G.bakeSeq || 0) + 1;
   const p = G.sim.p;
   G.s = G.sTarget = trackS({ x: 50 - p.yl }); // every snap starts with you level with the ball
@@ -395,8 +395,22 @@ function beginPlay(i) {
   UI.hud(true); layout(); UI.setBug(GAME, p, G.score); UI.renderReads(G.reads, 2, G.intel); UI.resetFilm(FRAMES); UI.loadoutIcons([]);
   UI.tip(null);
   prepareContact(i);
-  showScout();
+  if (quick) quickSnap(); else showScout();
 }
+
+// Quick start (PLAY on the title): the first snap skips the scouting panel. A free kit, the booth call and a short clock: you're shooting
+// within seconds. Scouting starts on snap 2.
+const QUICK_KIT = ['booth', 'spot', 'bullet', 'zoom', 'now'];
+async function quickSnap() {
+  const seq = G.bakeSeq;
+  G.loadout = newLoadout(99); for (const id of QUICK_KIT) toggle(G.loadout, id);
+  if (G.bakePending) await G.bakePending; // the contact bake, ~0.2 s
+  if (seq !== G.bakeSeq || G.phase !== 'scout') return;
+  readyToSnap();
+  G.t = Math.max(G.t, -QUICK_PRE);
+  UI.tip('Free kit for your first snap. It’s coming to you: wait for the catch, then tap to shoot.');
+}
+const QUICK_PRE = 4;
 
 // ---------- contact bake: recorded once while you scout, played back in poseAt ----------
 // A bake only lands if the snap it was made for is still the current one (the seq changes on every beginPlay).
@@ -467,7 +481,7 @@ function finishDrive() {
       const total = picked.reduce((s, r) => s + (r.best ? r.best.g.score : 0), 0);
       const rivalTotal = picked.reduce((s, r) => s + r.rival.g.score, 0);
       store.runs++; const prevBest = store.best; store.best = Math.max(store.best, total); save();
-      UI.showMag({ picked, total, rivalTotal, prevBest, store }, startDrive, () => UI.showBinder(store, () => UI.showMagAgain()));
+      UI.showMag({ picked, total, rivalTotal, prevBest, store }, () => startDrive(true), () => UI.showBinder(store, () => UI.showMagAgain()));
     });
   });
 }
@@ -509,12 +523,12 @@ function startTutorial() {
 }
 function skipTutorial() { G.tut = null; UI.coach(null); store.tutorialDone = true; save(); startDrive(); }
 
-function startDrive() {
+function startDrive(quick = false) {
   sound.start();
   G.tut = null; UI.coach(null);
   G.results = []; G.score = { ...GAME.score };
   G.s = G.sTarget = trackS({ x: -27 }); G.zoom = 1;
-  beginPlay(0);
+  beginPlay(0, quick);
 }
 
 // ---------- per-frame ----------
@@ -754,7 +768,7 @@ async function boot() {
   G.phase = 'title'; G.sim = buildPlay(DRIVE[0]); G.rivalFrom = G.rivalTo = rivalSpot(0);
   update(0); setOutlines(cam, 2.6, H); renderer.compile(scene, cam);
   UI.loading(1); UI.doneLoading();
-  UI.showTitle(store, () => { G.phase = 'starting'; startDrive(); }, () => { G.phase = 'starting'; startTutorial(); }, setSpeed);
+  UI.showTitle(store, () => { G.phase = 'starting'; startDrive(true); }, () => { G.phase = 'starting'; startTutorial(); }, setSpeed);
   last = performance.now();
   if (!TEST) requestAnimationFrame(frame); else frame(performance.now());
   window.__ready = true;
@@ -763,7 +777,7 @@ async function boot() {
 // test hooks for automated checks (stepping the clock with the draw loop stopped)
 window.__game = {
   G, store, step(dt, n = 1) { for (let i = 0; i < n; i++) update(dt); hudFrame(); aimFx(cam); setOutlines(cam, 2.6, H); renderer.render(scene, cam); },
-  start: () => startDrive(), tutorial: () => startTutorial(), capture, ready: () => readyToSnap(), buy: (id) => { toggle(G.loadout, id); if (G.phase === 'scout') showScout(); }, setZoom: (z) => (G.zoom = z), aimAt(x, y, z) { const p = photogPos(); G.yaw = Math.atan2(x - p.x, z - p.z); G.pitch = Math.atan2(y - EYE, Math.hypot(x - p.x, z - p.z)); },
+  start: () => startDrive(), quickStart: () => startDrive(true), tutorial: () => startTutorial(), capture, ready: () => readyToSnap(), buy: (id) => { toggle(G.loadout, id); if (G.phase === 'scout') showScout(); }, setZoom: (z) => (G.zoom = z), aimAt(x, y, z) { const p = photogPos(); G.yaw = Math.atan2(x - p.x, z - p.z); G.pitch = Math.atan2(y - EYE, Math.hypot(x - p.x, z - p.z)); },
   moveTo(x) { G.s = G.sTarget = trackS({ x }); }, moveEnd(z) { G.s = G.sTarget = trackS({ end: z }); },
   setSaver: (fn) => UI.setSaver(fn), states: () => states, photoCam, cam, VF: () => VF, info: () => ({ ...renderer.info.render, crowd: world.crowdCount, crowdTris: world.crowdTris }), endPlay, beginPlay, finishDrive, UI, reactFor,
   // actor hooks for tools/actor-check.mjs

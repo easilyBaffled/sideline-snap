@@ -37,19 +37,20 @@ export function showTitle(store, onStart, onTutorial, onSpeed) {
     <div class="grow"></div>
     ${cut(`<div style="padding:12px 14px">
       <div class="k" style="font-size:13px;display:flex;justify-content:space-between"><span>NYG 10 · NE 14</span><span>Q4 · 2:39</span></div>
-      <div class="p" style="margin:8px 0 10px">You’re on the Giants’ near sideline with a 400mm lens and five frames a snap. Twelve snaps. File your three best.</div>
-      <div class="note"><b>Before each snap:</b> the clock waits while you spend 4 energy on intel or help. Tap READY to start it.</div>
-      <div class="note"><b>Then:</b> zoom in on players to read their tells, and drag to jog to your spot.</div>
-      <div class="note"><b>After the snap:</b> drag to aim, tap to shoot. Your editor grades every frame.</div>
-      <div class="note"><b>Your rival</b> is on the same sideline. Watch where she stands, then compare shots.</div>
+      <div class="p" style="margin:8px 0 8px">You’re on the Giants’ near sideline with a 400mm lens. Twelve snaps. File your three best.</div>
+      <details class="how"><summary class="k" style="font-size:12px;cursor:pointer">HOW IT WORKS</summary>
+        <div class="note"><b>Before each snap:</b> the clock waits while you spend 4 energy on intel or help. Tap READY to start it.</div>
+        <div class="note"><b>Then:</b> zoom in on players to read their tells, and drag to jog to your spot.</div>
+        <div class="note"><b>After the snap:</b> drag to aim, tap to shoot. Your editor grades every frame.</div>
+        <div class="note"><b>Your rival</b> is on the same sideline. Watch where she stands, then compare shots.</div>
+      </details>
       ${speedRow(store.speed)}
       <div class="k" style="font-size:12px;margin-top:6px;display:flex;justify-content:space-between"><span>CREDENTIAL: ${tier[0]}</span><span>RARE ${got}/6 · BINDER ${bk}/8</span></div>
     </div>`)}
     <div style="height:10px"></div>
-    <div style="display:flex;gap:8px">
-      ${first ? btn('tutBtn', 'PRACTICE SNAP') + btn('startBtn', 'SKIP', 'alt') : btn('tutBtn', 'PRACTICE', 'alt') + btn('startBtn', 'TAKE THE SIDELINE')}
-    </div>`, 'dim', 'flex-start');
-  $(first ? 'tutBtn' : 'startBtn').style.flex = '1';
+    ${btn('startBtn', 'PLAY ▶')}
+    <div style="height:8px"></div>
+    ${btn('tutBtn', first ? 'PRACTICE SNAP FIRST' : 'PRACTICE', 'alt')}`, 'dim', 'flex-start');
   bindSpeed(onSpeed);
   on('startBtn', () => { hideScreen(); onStart(); });
   on('tutBtn', () => { hideScreen(); onTutorial(); });
