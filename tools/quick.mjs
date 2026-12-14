@@ -31,8 +31,9 @@ for (const q of ['test=1', 'test=1&asyncbake=1']) {
   r = await p.evaluate(() => [__game.G.phase, __game.G.frames.length]); if (r[0] !== 'sheet' || r[1] < 1) await fail(q + ' sheet ' + JSON.stringify(r)); ok(q + ' shot and sheet');
   await p.tap('#nextBtn');
   await p.waitForFunction(() => __game.G.idx === 1, { timeout: 5000 });
-  r = await p.evaluate(() => [__game.G.phase, document.getElementById('screen').textContent.includes('READY'), __game.G.loadout.left]);
-  if (r[0] !== 'scout' || !r[1] || r[2] !== 4) await fail(q + ' snap 2 should scout with 4 energy ' + JSON.stringify(r)); ok(q + ' snap 2 scouts as usual');
+  r = await p.evaluate(() => [__game.G.phase, document.getElementById('screen').textContent.includes('READY'), __game.G.loadout.left, document.getElementById('screen').textContent]);
+  if (r[0] !== 'scout' || !r[1] || r[2] !== 4) await fail(q + ' snap 2 should scout with 4 energy ' + JSON.stringify(r.slice(0, 3))); ok(q + ' snap 2 scouts as usual');
+  if (!/Spend 4 energy, then READY/.test(r[3]) || !/booth headset names the target/i.test(r[3])) await fail(q + ' snap 2 lacks the first-panel tip'); ok(q + ' snap 2 explains the panel');
   if (errs.length) await fail(q + ' page errors ' + errs);
   await p.close();
 }

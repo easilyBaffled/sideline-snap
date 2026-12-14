@@ -411,6 +411,8 @@ async function quickSnap() {
   UI.tip('Free kit for your first snap. It’s coming to you: wait for the catch, then tap to shoot.');
 }
 const QUICK_PRE = 4;
+// the first scouting panel a quick-start player meets (snap 2) says what it is for
+const FIRST_PANEL_TIP = 'Spend 4 energy, then READY. The booth headset names the target.';
 
 // ---------- contact bake: recorded once while you scout, played back in poseAt ----------
 // A bake only lands if the snap it was made for is still the current one (the seq changes on every beginPlay).
@@ -437,7 +439,7 @@ function prepareContact(i) {
 // ---------- the scouting step: clock frozen, spend energy, then READY ----------
 function showScout() {
   const p = G.sim.p;
-  UI.showScout({ play: p, idx: G.idx, total: DRIVE.length, loadout: G.loadout, pending: G.bakeWait, tip: G.tut ? null : editorTip(G.idx), tendency: tendencyFor(p), booth: p.booth, free: !!G.tut },
+  UI.showScout({ play: p, idx: G.idx, total: DRIVE.length, loadout: G.loadout, pending: G.bakeWait, tip: G.tut ? null : G.quick && G.idx === 1 ? FIRST_PANEL_TIP : editorTip(G.idx), tendency: tendencyFor(p), booth: p.booth, free: !!G.tut },
     (id) => { toggle(G.loadout, id); showScout(); }, readyToSnap, () => UI.showBinder(store, showScout));
 }
 function readyToSnap() {
@@ -527,7 +529,7 @@ function startDrive(quick = false) {
   sound.start();
   G.tut = null; UI.coach(null);
   G.results = []; G.score = { ...GAME.score };
-  G.s = G.sTarget = trackS({ x: -27 }); G.zoom = 1;
+  G.s = G.sTarget = trackS({ x: -27 }); G.zoom = 1; G.quick = quick;
   beginPlay(0, quick);
 }
 
