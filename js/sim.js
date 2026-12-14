@@ -317,7 +317,28 @@ export function buildPlay(p) {
   }
 
   const tOver = (p.td ? endT : p.kind === 'inc' ? tc + 1.1 : endT + 1.0) + 0.4;
-  return { p, x0, zb, actors, by, ballAt, peaks, mainPeak, featured, tOver, target: ballCarrier, endX, endZ };
+  const sim = { p, x0, zb, actors, by, ballAt, peaks, mainPeak, featured, tOver, target: ballCarrier, endX, endZ };
+  return p.mirror ? mirrorPlay(sim) : sim;
+}
+
+// A play flagged `mirror` really went to the far side; it is run as its exact mirror image across the long axis (z -> -z), so the action
+// comes to the photographer's sideline. Built as the real play first, then reflected: every player, the ball and the play data the
+// game reads. The line judge keeps his post on the far sideline.
+const flipF = (f) => (f === undefined ? undefined : Math.PI - f);
+function mirrorPlay(sim) {
+  const twin = new Map(), by = {};
+  const actors = sim.actors.map((a) => {
+    const stay = a.name === 'LINE JUDGE';
+    const m = { ...a, z: stay ? a.z : -a.z, face0: stay ? a.face0 : flipF(a.face0),
+      kf: a.kf.map((k) => (stay ? { ...k } : { ...k, z: -k.z, f: flipF(k.f), F: flipF(k.F) })) };
+    twin.set(a, m); by[m.id] = m; return m;
+  });
+  const z = (v) => v && { ...v, z: -v.z };
+  const p0 = sim.p, p = { ...p0, zb: -p0.zb, catch: z(p0.catch), end: z(p0.end),
+    route: p0.route && p0.route.map(([t, dx, rz]) => [t, dx, -rz]), after: p0.after && p0.after.map(([t, dx, rz]) => [t, dx, -rz]) };
+  return { ...sim, p, zb: -sim.zb, endZ: -sim.endZ, actors, by, target: twin.get(sim.target),
+    ballAt: (t) => { const b = sim.ballAt(t); return { ...b, z: -b.z }; },
+    featured: (t) => sim.featured(t).map((f) => ({ ...f, a: twin.get(f.a) })) };
 }
 
 // Photographer track: near sideline, around the corner, along the NE end line.

@@ -290,7 +290,6 @@ export function tendencyFor(p) {
   const t = exact ? TENDENCIES[key] : TENDENCIES[`${p.down}-all`];
   const form = exact ? (p.shotgun ? 'SHOTGUN' : 'UNDER CENTER') : 'ALL FORMATIONS';
   const kind = t.run > 50 ? `RUN ${t.run}%` : `PASS ${t.pass}%`;
-  const side = ['right', 'left', 'middle'].reduce((m, s) => (t[s] > t[m] ? s : m), 'right');
   const depth = t.deep > t.short ? `DEEP ${t.deep}%` : `SHORT ${t.short}%`;
-  return { ...t, label: `${ORD[p.down]} & ${p.dist} · ${form}: ${kind} · ${side.toUpperCase()} ${t[side]}% · ${depth}` };
+  return { ...t, label: `${ORD[p.down]} & ${p.dist} · ${form}: ${kind} · ${depth}` };
 }

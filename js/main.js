@@ -286,7 +286,7 @@ function aimAssist(dt, p) {
 }
 function bestSpot(p) {
   const x0 = 50 - p.yl;
-  if (p.td) return { end: -12 };
+  if (p.td) return { end: p.mirror ? 12 : -12 };
   if (p.kind === 'catch' || p.kind === 'inc') { const cx = x0 + p.catch.dx; return { x: p.faceBall ? cx - 6 : cx + 5 }; }
   if (p.kind === 'run') return { x: x0 + 4 };
   if (p.kind === 'sack') return { x: x0 - 1 };
