@@ -15,7 +15,7 @@ const rows = await p.evaluate(async (want, TRY) => {
   for (let i = 0; i < 12; i++) {
     if (want.length && !want.includes(i + 1)) continue;
     __game.beginPlay(i); const sim = __game.G.sim, spec = CS.contactSpec(sim); if (!spec) continue; if (TRY[i + 1]) spec.tune = { ...spec.tune, ...TRY[i + 1] };
-    const t = performance.now(), bake = C.bakeContact(sim, spec, (s) => __game.actorFor(s.id), CANNON), ms = performance.now() - t;
+    const t = performance.now(), bake = C.bakeContact(sim, spec, (s) => __game.actorFor(s.id), CANNON, { react: __game.reactFor }), ms = performance.now() - t;
     const hz = bake.hz, iC = Math.round((spec.tContact - bake.t0) * hz), pl = {};
     let reach = 0;
     for (const id of bake.ids) {

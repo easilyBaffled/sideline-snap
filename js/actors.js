@@ -194,6 +194,7 @@ export class Actor {
     b.torso.position.copy(this.torsoBind); b.torso.quaternion.copy(this.torsoQ); b.head.quaternion.copy(this.headQ);
     this.applyScales();
     for (const n in frame.bones) b[n].quaternion.fromArray(frame.bones[n]); // all six parts in a baked frame, so legs get reset too
+    if (frame.armS) { b['arm-left'].scale.x = frame.armS[0]; b['arm-right'].scale.x = frame.armS[1]; } // a reaching arm's stretch (the keyed run-in only)
     this.shadow.visible = true;
     this.group.updateMatrixWorld(true);
     const r = this.rig.root;
@@ -253,7 +254,7 @@ export class Actor {
       b.torso.rotation.y += clampA(yaw * 0.45, 0.7) * Math.max(r.armK || 0, r.lookK * 0.3);
     }
     if (r.aim && r.armK > 0) {
-      this.rig.root.updateMatrixWorld(true);
+      this.group.updateMatrixWorld(true); // the group moved in apply(): a stale world matrix would make the aim depend on the previous frame (and on whatever a bake ran before)
       for (const [name, axis] of [['arm-left', AXIS_L], ['arm-right', AXIS_R]]) {
         const arm = b[name]; if (!arm) continue;
         arm.getWorldPosition(_p); _d.copy(r.aim).sub(_p);

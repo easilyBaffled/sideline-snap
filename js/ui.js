@@ -23,6 +23,7 @@ let screenCb = null, lastSheet = null, lastMag = null;
 function screen(html, cls = '', justify = 'flex-start') {
   const s = $('screen'); s.className = cls; s.style.justifyContent = justify; s.innerHTML = html; s.classList.remove('hidden'); return s;
 }
+export const scoutVisible = () => !!$('readyBtn') && !$('screen').classList.contains('hidden'); // the scouting card is the screen showing (not the Binder, not nothing)
 export function hideScreen() { $('screen').classList.add('hidden'); $('screen').innerHTML = ''; }
 const on = (id, fn) => { const el = $(id); if (el) el.addEventListener('click', fn); };
 

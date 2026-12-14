@@ -21,6 +21,8 @@ export function evalKf(kf, t) {
 function finalize(a) {
   a.kf.sort((p, q) => p.t - q.t);
   for (let i = 0; i < a.kf.length; i++) if (a.kf[i].a === 'AUTO') a.kf[i].a = (a.kf[i + 1] || a.kf[0]).a;
+  // A leg that goes (almost) nowhere is not a sprint: he stands until the next keyframe instead of running on the spot (arrivals, the rushers' settle).
+  for (let i = a.kf.length - 2; i >= 0; i--) { const k = a.kf[i], n = a.kf[i + 1]; if (k.a === 'sprint' && Math.hypot(n.x - k.x, n.z - k.z) < 0.5 * (n.t - k.t)) k.a = 'idle'; }
   let lastF = a.face0, runStart = a.kf[0].t;
   const fx = Math.sin(a.face0), fz = Math.cos(a.face0);
   for (let i = 0; i < a.kf.length; i++) {
@@ -237,6 +239,7 @@ export function buildPlay(p) {
     if (hitman && Math.hypot(ox - from.x, oz - from.z) / Math.max(0.1, endT - t0) > HIT_RUN) { // too far to arrive at a human pace after the drop: pursue from the snap
       const dist0 = Math.hypot(ox - a.x, oz - a.z);
       t0 = Math.max(0.3, endT - dist0 / HIT_RUN); from = { x: a.x, z: a.z };
+      K(a, t0 - 0.05, a.x, a.z, 'idle'); // stands until he starts running (the t = 0 keyframe takes this anim, not the sprint's)
     } else K(a, 1.0, a.x + drop, a.z + (a.z > zb ? 1 : -1), 'walk', F_DEF);
     const dist = Math.hypot(ox - from.x, oz - from.z);
     const arrive = a.num === p.tackler ? endT : Math.max(endT + 0.3, t0 + dist / 7.5);

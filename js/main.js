@@ -106,13 +106,14 @@ function rivalWorld(s) { const p = trackPos(s); return p.end ? { x: p.x + 2.2, z
 function poseAt(t) {
   const sim = G.sim; states = {};
   for (const A of pool.values()) A.group.visible = false;
-  const bk = G.bake && G.bake.idx === G.idx && t >= G.bake.t0 && t <= G.bake.t1 ? G.bake : null; // contact recording, inside its window
+  // Contact recording: from its start on. Past its end (the whistle comes later than the window) the last frame holds: bodies, states and ball stay where they lay.
+  const bk = G.bake && G.bake.idx === G.idx && t >= G.bake.t0 ? G.bake : null, tb = bk ? Math.min(t, bk.t1) : t;
   for (const a of sim.actors) {
     const A = actorFor(a); let st = evalActor(a, t);
-    const fr = bk && bk.ids.includes(a.id) ? sampleBake(bk, a.id, t) : null;
+    const fr = bk && bk.ids.includes(a.id) ? sampleBake(bk, a.id, tb) : null;
     A.group.visible = true;
     if (fr) { // baked body: the recording drives the pose and where he stands, and a lying player grades as down
-      const bs = bakeState(bk, a.id, t);
+      const bs = bakeState(bk, a.id, tb);
       A.applyBaked(fr); st = { ...st, x: bs.x, z: bs.z, ...(bs.down ? { anim: 'die' } : {}) };
     } else A.apply(st, a, reactFor(a, st, t));
     states[a.id] = { ...st, id: a.id, num: a.num, team: a.team, name: a.name, vis: true,
@@ -125,15 +126,15 @@ function poseAt(t) {
   const rp = rivalWorld(rs);
   // Inside the recording the ball rides the carrier's chest; once physics has him, he holds it (the sim's own ball may be loose by then).
   const held = (u) => (u >= bk.t0 + bk.iHandoff / bk.hz ? { holder: bk.ids[0], air: false, spin: false } : {});
-  const bb = bk && bakeBall(bk, t), bp = bk && bakeBall(bk, t - 0.02);
-  const b = bb ? { ...sim.ballAt(t), ...bb, ...held(t) } : sim.ballAt(t);
+  const bb = bk && bakeBall(bk, tb), bp = bk && bakeBall(bk, Math.min(t - 0.02, bk.t1));
+  const b = bb ? { ...sim.ballAt(t), ...bb, ...held(tb) } : sim.ballAt(t);
   const face = Math.atan2(b.x - rp.x, b.z - rp.z);
   rival.group.visible = true;
   rival.apply({ x: rp.x, z: rp.z, f: face, anim: k < 1 && Math.abs(G.rivalTo - G.rivalFrom) > 1 ? 'sprint' : 'holding-both', animT: t + 10, pre: false });
   rival.cam.visible = true;
   states.RIVAL = { x: rp.x, z: rp.z, f: face, anim: 'idle', id: 'RIVAL', num: -1, team: 'PH', vis: true, who: 'Your rival' };
   // ball
-  ball.apply(b, t, bp ? { ...sim.ballAt(t - 0.02), ...bp, ...held(t - 0.02) } : sim.ballAt(t - 0.02)); G.ball = b;
+  ball.apply(b, t, bp ? { ...sim.ballAt(t - 0.02), ...bp, ...held(Math.min(t - 0.02, bk.t1)) } : sim.ballAt(t - 0.02)); G.ball = b;
   // fx
   fx.star.visible = false; fx.lines.visible = false;
   for (const pk of sim.peaks) {
@@ -404,7 +405,7 @@ function prepareContact(i) {
   if (!spec) return;
   const run = () => {
     if (seq !== G.bakeSeq) return null; // left the snap (SKIP, drive over) before the bake started
-    const bake = bakeContact(sim, spec, actorFor, CANNON); bake.idx = i; G.bake = bake; return bake;
+    const bake = bakeContact(sim, spec, actorFor, CANNON, { react: reactFor }); bake.idx = i; G.bake = bake; return bake;
   };
   const fail = (e) => { if (CANNON) warnOnce('contact bake failed, playing the snap unbaked', e); if (seq === G.bakeSeq) G.bake = null; };
   if (SYNC_BAKE && CANNON) { try { run(); } catch (e) { fail(e); } return; }
@@ -415,7 +416,7 @@ function prepareContact(i) {
       await new Promise((r) => setTimeout(r, 30)); // let the scouting screen paint before the busy part
       run();
     } catch (e) { fail(e); }
-    if (seq === G.bakeSeq) { G.bakeWait = false; G.bakePending = null; if (G.phase === 'scout') showScout(); }
+    if (seq === G.bakeSeq) { G.bakeWait = false; G.bakePending = null; if (G.phase === 'scout' && UI.scoutVisible()) showScout(); } // a Binder opened meanwhile stays; closing it redraws the card
   })();
 }
 
@@ -764,7 +765,7 @@ window.__game = {
   G, store, step(dt, n = 1) { for (let i = 0; i < n; i++) update(dt); hudFrame(); aimFx(cam); setOutlines(cam, 2.6, H); renderer.render(scene, cam); },
   start: () => startDrive(), tutorial: () => startTutorial(), capture, ready: () => readyToSnap(), buy: (id) => { toggle(G.loadout, id); if (G.phase === 'scout') showScout(); }, setZoom: (z) => (G.zoom = z), aimAt(x, y, z) { const p = photogPos(); G.yaw = Math.atan2(x - p.x, z - p.z); G.pitch = Math.atan2(y - EYE, Math.hypot(x - p.x, z - p.z)); },
   moveTo(x) { G.s = G.sTarget = trackS({ x }); }, moveEnd(z) { G.s = G.sTarget = trackS({ end: z }); },
-  setSaver: (fn) => UI.setSaver(fn), states: () => states, photoCam, cam, VF: () => VF, info: () => ({ ...renderer.info.render, crowd: world.crowdCount, crowdTris: world.crowdTris }), endPlay, beginPlay, finishDrive, UI,
+  setSaver: (fn) => UI.setSaver(fn), states: () => states, photoCam, cam, VF: () => VF, info: () => ({ ...renderer.info.render, crowd: world.crowdCount, crowdTris: world.crowdTris }), endPlay, beginPlay, finishDrive, UI, reactFor,
   // actor hooks for tools/actor-check.mjs
   bake: () => G.bake || null, ballAt: () => ball.group.position.toArray(), bakeReady: () => G.bakePending || Promise.resolve(), rivalShot,
   actorFor: (id) => pool.get(id),

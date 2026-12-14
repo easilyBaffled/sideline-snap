@@ -75,6 +75,24 @@ r = await p.evaluate(async () => {
 });
 for (const o of r) { if (!(o.worst <= 0.6)) await fail(`snap ${o.snap}: the ball is ${o.worst.toFixed(2)} yd from the carrier's torso at t ${o.at.toFixed(2)} (limit 0.6)`); if (o.holder) await fail(`snap ${o.snap}: G.ball.holder is ${o.holder[1]} at t ${o.holder[0].toFixed(2)}, not the carrier`); }
 ok('the ball stays within 0.6 yd of the carrier\'s baked torso from the handoff to the end of every contact snap window, and he is the holder (worst ' + r.map((o) => o.snap + ':' + o.worst.toFixed(2)).join(' ') + ')');
+// 8. the whistle comes after the window (bake.t1 <= tOver): endPlay's pose and every frame of the results sheet hold the last baked frame; nobody pops back to the script
+r = await p.evaluate(async () => {
+  const g = __game, G = g.G, CS = await import('/js/contactspec.js'), { DRIVE } = await import('/data/drive.js'), out = []; G.tut = null; // (test 6 left the tutorial running)
+  const snapshot = (bk) => { const s = g.states(), o = { ball: [G.ball.x, G.ball.y, G.ball.z, G.ball.holder, G.ball.air] };
+    for (const id of bk.ids) { const a = g.actorFor(id); a.group.updateMatrixWorld(true); const V = a.group.position.constructor; o[id] = [s[id].x, s[id].z, s[id].anim, ...['torso', 'head', 'arm-left', 'arm-right', 'leg-left', 'leg-right'].flatMap((n) => a.bones[n].getWorldPosition(new V()).toArray())]; }
+    return o; };
+  for (let i = 0; i < DRIVE.length; i++) {
+    g.beginPlay(i); const sim = G.sim; if (!CS.contactSpec(sim)) continue; g.ready();
+    const bk = g.bake(); G.t = bk.t1; g.step(0, 1); const at1 = snapshot(bk), ph1 = G.phase;
+    G.t = sim.tOver + 0.5; g.step(0, 1); const late = snapshot(bk), phase = G.phase;
+    G.t = sim.tOver + 3; g.step(0, 1); const later = snapshot(bk);
+    const diff = (A, B) => Math.max(...Object.keys(A).flatMap((k) => A[k].map((v, j) => (typeof v === 'number' ? Math.abs(v - B[k][j]) : v === B[k][j] ? 0 : 1e9))));
+    out.push({ snap: i + 1, t1: bk.t1, tOver: sim.tOver, phase: ph1 + '>' + phase, d1: diff(at1, late), d2: diff(at1, later), anims: bk.ids.map((id) => [at1[id][2], late[id][2]]) });
+  }
+  return out;
+});
+for (const o of r) { if (!(o.d1 <= 1e-9 && o.d2 <= 1e-9)) await fail(`snap ${o.snap}: after the whistle (tOver ${o.tOver.toFixed(2)}, bake ends ${o.t1.toFixed(2)}) the baked bodies or the ball differ from their last frame by ${o.d1.toExponential(1)} / ${o.d2.toExponential(1)} ${JSON.stringify(o.anims)}`); }
+ok('at tOver + 0.5 and + 3 the baked bodies (x, z, anim, all six bones) and the ball equal their values at t1 on every contact snap (bake ends ' + r.map((o) => o.snap + ':' + o.t1.toFixed(2) + '/' + o.tOver.toFixed(2)).join(' ') + '; sheet phase ' + [...new Set(r.map((o) => o.phase))] + ')');
 if (p.errs.length) await fail('errors ' + p.errs); await p.close();
 
 // ---- async page ----

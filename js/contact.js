@@ -66,8 +66,11 @@ function keyedFrame(a) {
   if (Math.abs(_w.x - SCALE) > 1e-6 || Math.abs(_w.y - SCALE) > 1e-6 || Math.abs(_w.z - SCALE) > 1e-6) root.s = _w.toArray();
   const bones = {};
   for (const n of PART_NAMES) bones[n] = a.bones[n].quaternion.toArray();
+  const fr = { root, bones };
+  const sl = a.bones['arm-left'].scale.x, sr = a.bones['arm-right'].scale.x;
+  if (Math.abs(sl - 1) > 1e-6 || Math.abs(sr - 1) > 1e-6) fr.armS = [sl, sr]; // a reaching arm's cartoon stretch (react()): only the keyed run-in has it
   a.bones.torso.getWorldPosition(_v);
-  return { frame: { root, bones }, torso: _v.toArray() };
+  return { frame: fr, torso: _v.toArray() };
 }
 
 // A ragdoll's pieces as a Frame. Qt = torso; Qr = rig root = Qt * inv(torsoLocalQ); the root sits where the torso bone's local
@@ -175,8 +178,9 @@ export function bakeContact(sim, spec, actorFor, CANNON, opts = {}) {
         const dtp = k === 0 ? dt : clock - poseClock; poseClock = clock;
         ids.forEach((id, j) => {
           const a = actors[j], st = evalActor(sim.by[id], tau[j](clock));
-          if (k === 0) a.apply(st, null, null); // the mixer's first pose after a clip switch differs from its steady state: settle it so the bake never depends on what the actor did before
-          a.apply(st, null, null);
+          const rx = opts.react ? opts.react(sim.by[id], st, clock) : null; // the live game's ball reaction (eyes, reaching arms): the keyed run-in shows what the live game would
+          if (k === 0) a.apply(st, null, rx); // the mixer's first pose after a clip switch differs from its steady state: settle it so the bake never depends on what the actor did before
+          a.apply(st, null, rx);
           if (launch[id] !== undefined) { const toy = toyTargets('tackler', spec.kind, clock - launch[id]); if (toy.pitch > tune.pitchCap) toy.pitch = tune.pitchCap; a.applyToy(toy, springs[j], dtp); }
           a.group.updateMatrixWorld(true);
           const lo = lowestBottom(a); if (lo < KEYED_FLOOR) a.pivot.position.y += KEYED_FLOOR - lo; // the toy's lift never sinks a part into the turf
@@ -248,7 +252,9 @@ export function sampleBake(bake, id, t) {
   const A = F[l.i], B = F[l.j], root = { p: lerp3(A.root.p, B.root.p, l.a), q: slerp(A.root.q, B.root.q, l.a) };
   if (A.root.s || B.root.s) root.s = lerp3(A.root.s || [SCALE, SCALE, SCALE], B.root.s || [SCALE, SCALE, SCALE], l.a);
   const bones = {}; for (const n in A.bones) bones[n] = slerp(A.bones[n], B.bones[n], l.a);
-  return { root, bones };
+  const out = { root, bones };
+  if (A.armS || B.armS) { const x = A.armS || [1, 1], y = B.armS || [1, 1]; out.armS = [x[0] + (y[0] - x[0]) * l.a, x[1] + (y[1] - x[1]) * l.a]; }
+  return out;
 }
 
 export function bakeState(bake, id, t) {
