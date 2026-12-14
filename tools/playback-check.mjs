@@ -60,6 +60,21 @@ r = await p.evaluate(() => { __game.beginPlay(1); return __game.bake(); }); if (
 // 6. tutorial practice snap bakes before the snap
 r = await p.evaluate(async () => { __game.tutorial(); await __game.bakeReady(); const k = __game.bake(); return [__game.G.tut && __game.G.phase, k && k.idx, k && k.ids]; });
 if (r[0] !== 'scout' || r[1] !== 0 || !r[2]) await fail('tutorial bake ' + JSON.stringify(r)); ok('tutorial practice snap has its bake before READY');
+// 7. from the handoff on, the ball stays with the carrier through every contact snap's window (it used to drop flat onto the turf after contact on catch snaps). Before the handoff a catch may still be in the air.
+r = await p.evaluate(async () => {
+  const g = __game, G = g.G, CS = await import('/js/contactspec.js'), { DRIVE } = await import('/data/drive.js'), out = [];
+  for (let i = 0; i < DRIVE.length; i++) {
+    g.beginPlay(i); const sim = G.sim, spec = CS.contactSpec(sim); if (!spec) continue; g.ready();
+    const bk = g.bake(), a = g.actorFor(spec.carrier), V = a.group.position.constructor; let worst = 0, at = 0, holder = null;
+    for (let t = spec.tHandoff; t <= bk.t1 - 1e-6; t += 1 / 60) { G.t = t; g.step(0, 1); a.group.updateMatrixWorld(true);
+      const q = a.bones.torso.localToWorld(a.boneBoxes().torso.getCenter(new V())), b = g.ballAt(), d = Math.hypot(b[0] - q.x, b[1] - q.y, b[2] - q.z); if (d > worst) { worst = d; at = t; }
+      if (G.ball.holder !== spec.carrier) holder = [t, G.ball.holder]; }
+    out.push({ snap: i + 1, worst, at, holder });
+  }
+  return out;
+});
+for (const o of r) { if (!(o.worst <= 0.6)) await fail(`snap ${o.snap}: the ball is ${o.worst.toFixed(2)} yd from the carrier's torso at t ${o.at.toFixed(2)} (limit 0.6)`); if (o.holder) await fail(`snap ${o.snap}: G.ball.holder is ${o.holder[1]} at t ${o.holder[0].toFixed(2)}, not the carrier`); }
+ok('the ball stays within 0.6 yd of the carrier\'s baked torso from the handoff to the end of every contact snap window, and he is the holder (worst ' + r.map((o) => o.snap + ':' + o.worst.toFixed(2)).join(' ') + ')');
 if (p.errs.length) await fail('errors ' + p.errs); await p.close();
 
 // ---- async page ----

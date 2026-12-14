@@ -38,7 +38,7 @@ export function fromEuler(e) {
 }
 
 const TURF_BIT = 1;
-const SETTLE_SPEED = 0.6, SETTLE_AFTER = 0.15, SETTLE_DAMP = 0.95, HEAD_TURF_FRICTION = 1.6;
+const SETTLE_SPEED = 0.6, SETTLE_AFTER = 0.15, SETTLE_DAMP = 0.95;
 
 export function makeWorld(CANNON, tune, tContact) {
   const world = new CANNON.World({ gravity: new CANNON.Vec3(0, tune.gravity, 0) });
@@ -46,7 +46,7 @@ export function makeWorld(CANNON, tune, tContact) {
   const cm = (a, b, o) => world.addContactMaterial(new CANNON.ContactMaterial(a, b, o));
   const bodyBody = { friction: tune.bodyFriction, restitution: tune.bodyRestitution, contactEquationStiffness: tune.bodyStiffness, contactEquationRelaxation: tune.bodyRelaxation };
   cm(turfM, bodyM, { friction: tune.turfFriction, restitution: tune.turfRestitution });
-  cm(turfM, headM, { friction: HEAD_TURF_FRICTION, restitution: tune.turfRestitution });
+  cm(turfM, headM, { friction: tune.headTurfFriction, restitution: tune.turfRestitution });
   cm(bodyM, bodyM, bodyBody); cm(headM, bodyM, bodyBody); cm(headM, headM, bodyBody);
   const ground = new CANNON.Body({ mass: 0, material: turfM, collisionFilterGroup: TURF_BIT, collisionFilterMask: 0 });
   ground.addShape(new CANNON.Plane());

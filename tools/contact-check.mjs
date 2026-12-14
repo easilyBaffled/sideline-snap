@@ -17,7 +17,7 @@ for (let i = 0; i < count; i++) {
     const sim = __game.G.sim, spec = CS.contactSpec(sim);
     if (!spec) return { snap: i + 1, none: true };
     let hand = null; const af = (s) => __game.actorFor(s.id);
-    const run = () => { const t = performance.now(); const bake = C.bakeContact(sim, spec, af, CANNON, { onHandoff: (x) => { hand = { overlap: x.overlap, moved: x.moved, speeds: x.ids.map((id, j) => [id, +x.path[j].speed.toFixed(1), +Math.max(...Object.values(x.segs[j]).map((s) => Math.hypot(...s.v))).toFixed(1)]) }; } }); return { bake, ms: performance.now() - t }; };
+    const run = () => { const t = performance.now(); const bake = C.bakeContact(sim, spec, af, CANNON, { onHandoff: (x) => { hand = { overlap: x.overlap, moved: x.moved, torso: x.ids.map((id, j) => [id, +x.path[j].speed.toFixed(2), +Math.hypot(x.segs[j].torso.v[0], x.segs[j].torso.v[2]).toFixed(2)]), speeds: x.ids.map((id, j) => [id, +x.path[j].speed.toFixed(1), +Math.max(...Object.values(x.segs[j]).map((s) => Math.hypot(...s.v))).toFixed(1)]) }; } }); return { bake, ms: performance.now() - t }; };
     const A = run(), B = run(), C2 = run(), D = run();
     const same = JSON.stringify(A.bake) === JSON.stringify(B.bake) && JSON.stringify(B.bake) === JSON.stringify(C2.bake) && JSON.stringify(C2.bake) === JSON.stringify(D.bake);
     const bake = B.bake, ids = bake.ids, out = { snap: i + 1, kind: spec.kind, ids, ms: [A.ms, B.ms, C2.ms, D.ms], same, hand, n: bake.frames[ids[0]].length, t0: bake.t0, t1: bake.t1, downAt: bake.downAt };
@@ -37,13 +37,28 @@ for (let i = 0; i < count; i++) {
       });
     }
     out.bottom = bottom; out.bottomAt = bottomAt; out.peakY = peakY; out.low = low; out.lowAt = lowAt; out.torsoErr = torsoErr; out.torsoChecked = torsoChecked; out.reach = reach; out.preReach = preReach;
-    // handoff continuity: each part's world displacement into the first ragdoll frame vs its neighbouring steps
+    // handoff continuity: each part's world displacement into the first ragdoll frame vs its neighbouring steps (a pop is a jump in distance)
     { const iH = bake.iHandoff, P = (a, k) => { a.applyBaked(bake.frames[a.spec.id][k]); a.group.updateMatrixWorld(true); const v = new (V(a))(); return PART().map((n) => a.bones[n].getWorldPosition(v.clone()).toArray()); };
       function PART() { return ['torso', 'head', 'arm-left', 'arm-right', 'leg-left', 'leg-right']; }
       const d = (p, q) => Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]); let worstRatio = 0, worstAbs = 0, bad = null, inMax = 0;
       for (const id of ids) { const a = __game.actorFor(id), f = [P(a, iH - 2), P(a, iH - 1), P(a, iH), P(a, iH + 1)];
-        PART().forEach((n, q) => { const d0 = d(f[0][q], f[1][q]), d1 = d(f[1][q], f[2][q]), d2 = d(f[2][q], f[3][q]), lim = 2 * Math.max(d0, d2) + 0.01; inMax = Math.max(inMax, d1); if (d1 > lim && !bad) bad = [id, n, d0, d1, d2]; worstRatio = Math.max(worstRatio, d1 / (Math.max(d0, d2) + 0.01)); }); }
+        PART().forEach((n, q) => { const d0 = d(f[0][q], f[1][q]), d1 = d(f[1][q], f[2][q]), d2 = d(f[2][q], f[3][q]), lim = 2 * Math.max(d0, d2) + 0.01; inMax = Math.max(inMax, d1); if (d1 > lim && !bad) bad = [id, n, d0, d1, d2];
+          worstRatio = Math.max(worstRatio, d1 / (Math.max(d0, d2) + 0.01)); }); }
       out.hand2 = { iH, worstRatio, inMax, bad }; }
+    // legs above the head after contact (headstands, legs-up curls), seconds per player
+    { out.inv = {}; const iC = Math.round((spec.tContact - bake.t0) * bake.hz);
+      for (const id of ids) { let inv = 0; const a = __game.actorFor(id), V = a.group.position.constructor;
+        for (let k = iC; k < bake.frames[id].length; k += 2) { a.applyBaked(bake.frames[id][k]); a.group.updateMatrixWorld(true); const y = (n) => a.bones[n].localToWorld(a.boneBoxes()[n].getCenter(new V())).y; if ((y('leg-left') + y('leg-right')) / 2 > y('head') + 0.15) inv += 2 / bake.hz; }
+        out.inv[id] = +inv.toFixed(2); } }
+    // pursuit clearance: after contact nobody outside the bake comes within 1.5 yd (ground distance) of a baked torso. Someone already
+    // closer than that at the moment of contact (a lineman standing in the pile at the line, snap 5) is the pre-contact choreography
+    // overlap that is deferred: he only has to get no closer.
+    { const { evalActor } = await import('/js/sim.js'), CSm = await import('/js/contactspec.js'); const iC = Math.round((spec.tContact - bake.t0) * bake.hz); let worst = Infinity, at = null, deferred = [], extent = 0;
+      const gd = (o, k) => { const e = evalActor(o, bake.t0 + k / bake.hz); let m = Infinity, w = null; for (const id of ids) { const T = bake.torso[id][k]; if (!T) continue; const dd = Math.hypot(e.x - T[0], e.z - T[2]); if (dd < m) { m = dd; w = id; } } return [m, w]; };
+      for (const o of sim.actors) { if (ids.includes(o.id)) continue; const d0 = gd(o, iC)[0], lim = Math.min(1.5, d0 - 0.1); if (d0 < 1.5) deferred.push([o.id, +d0.toFixed(2)]);
+        for (let k = iC; k < bake.frames[ids[0]].length; k += 2) { const [m, w] = gd(o, k); if (m - lim < worst) { worst = m - lim; at = [o.id, w, +(bake.t0 + k / bake.hz).toFixed(2), +m.toFixed(2), +lim.toFixed(2)]; } } }
+      for (const id of ids) for (let k = iC; k < bake.torso[id].length; k++) { const T = bake.torso[id][k]; if (T) extent = Math.max(extent, Math.hypot(T[0] - sim.endX, T[2] - sim.endZ)); }
+      out.clear = { worst, at, deferred, extent, stop: CSm.pileStop(sim.p) }; }
     // end spot
     const cf = bake.frames[spec.carrier], ca = __game.actorFor(spec.carrier); ca.applyBaked(cf[cf.length - 1]); ca.group.updateMatrixWorld(true);
     const e = ca.bones.torso.getWorldPosition(new (V(ca))()); out.endD = Math.hypot(e.x - sim.endX, e.z - sim.endZ); out.end = [e.x, e.y, e.z]; out.simEnd = [sim.endX, sim.endZ];
@@ -65,6 +80,15 @@ for (let i = 0; i < count; i++) {
   if (!(r.ms[0] < 300)) await fail(`snap ${r.snap}: cold bake ${r.ms[0].toFixed(0)} ms (hard limit 300)`);
   if (!(r.ms[0] < 150)) { console.log(`PERF snap ${r.snap}: the first (cold JIT) bake took ${r.ms[0].toFixed(0)} ms, over the 150 ms budget (warm ${r.ms[1].toFixed(0)}, ${r.ms[2].toFixed(0)})`); perf.push(`snap ${r.snap} cold ${r.ms[0].toFixed(0)}`); }
   if (!(r.bottom >= -0.05)) await fail(`snap ${r.snap}: a part box reaches ${r.bottom.toFixed(3)} under the turf at ${JSON.stringify(r.bottomAt)}`); ok(`snap ${r.snap} part boxes stay above the turf (lowest ${r.bottom.toFixed(3)})`);
+  console.log(`   inv ${JSON.stringify(r.inv)} pile extent ${r.clear.extent.toFixed(2)} (stop radius ${r.clear.stop.toFixed(2)}) nearest outsider ${JSON.stringify(r.clear.at)} deferred ${JSON.stringify(r.clear.deferred)} `);
+  for (const [id, v] of Object.entries(r.inv)) if (!(v <= 0.3)) await fail(`snap ${r.snap}: ${id} has his legs above his head for ${v} s after contact (limit 0.3)`);
+  ok(`snap ${r.snap} no legs-up after contact (${JSON.stringify(r.inv)})`);
+  if (!(r.clear.worst >= 0)) await fail(`snap ${r.snap}: ${r.clear.at[0]} (not in the bake) comes within ${r.clear.at[3]} yd of ${r.clear.at[1]}'s torso at t ${r.clear.at[2]} (limit ${r.clear.at[4]})`);
+  ok(`snap ${r.snap} everyone outside the bake stays clear of the pile after contact (deferred overlaps: ${JSON.stringify(r.clear.deferred)})`);
+  if (!(r.clear.extent + 1.5 <= r.clear.stop + 1e-9)) await fail(`snap ${r.snap}: the pile reaches ${r.clear.extent.toFixed(2)} yd from the end spot but the pursuers stop at ${r.clear.stop.toFixed(2)} (update PILE_REACH in js/contactspec.js to ${Math.ceil(r.clear.extent * 10) / 10})`);
+  ok(`snap ${r.snap} pursuer stop radius covers the pile (reach ${r.clear.extent.toFixed(2)} + 1.5 <= ${r.clear.stop.toFixed(2)})`);
+  for (const [id, path, handed] of r.hand.torso) if (!(handed <= 1.5 * path + 1 && handed >= path / 1.5 - 1)) await fail(`snap ${r.snap}: ${id} runs the keyed approach at ${path} yd/s but physics takes him at ${handed} yd/s (limit 1.5x)`);
+  ok(`snap ${r.snap} handoff speed matches the approach (path vs handed, yd/s: ${JSON.stringify(r.hand.torso.map(([id, p, h]) => [id, p, h]))})`);
   if (r.hand2.bad) await fail(`snap ${r.snap}: pop at the handoff ${JSON.stringify(r.hand2.bad)}`); ok(`snap ${r.snap} no pop at the handoff (largest step in ${r.hand2.inMax.toFixed(3)} yd, worst ratio to neighbours ${r.hand2.worstRatio.toFixed(2)})`);
   if (!(r.torsoChecked > 0 && r.torsoErr < 1e-3)) await fail(`snap ${r.snap}: torso mismatch ${r.torsoErr} over ${r.torsoChecked}`); ok(`snap ${r.snap} baked torso matches the ragdoll (${r.torsoChecked} frames)`);
   if (!(r.keyedErr < 1e-3)) await fail(`snap ${r.snap}: keyed frame differs from live pose by ${r.keyedErr}`); ok(`snap ${r.snap} keyed frames match the live pose`);

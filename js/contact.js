@@ -28,14 +28,12 @@ function spin(q0, q1, dt) {
 
 // Each piece's speed is capped at the actor's path speed + SLACK: the toy's pitch and lift swing limb centres much faster than the body travels.
 const SLACK = 3;
-// carry scales the result (the TUNE knobs carrierCarry and tacklerCarry).
-function withVelocity(now, prev, dt, pathSpeed, carry = 1) {
+function withVelocity(now, prev, dt, pathSpeed) {
   const cap = pathSpeed + SLACK;
   for (const n of PART_NAMES) {
     const s = now[n], o = prev[n];
     s.v = [(s.center[0] - o.center[0]) / dt, (s.center[1] - o.center[1]) / dt, (s.center[2] - o.center[2]) / dt];
     const m = Math.hypot(...s.v); if (m > cap) s.v = s.v.map((x) => x * cap / m);
-    if (carry !== 1) s.v = s.v.map((x) => x * carry);
     s.w = spin(o.q, s.q, dt);
   }
   return now;
@@ -144,12 +142,22 @@ function cleanUp(segs, lows) {
 const smooth = (x) => { x = Math.min(1, Math.max(0, x)); return x * x * (3 - 2 * x); };
 const EASE = 0.1; // seconds over which the handoff clean-up and the squash settle
 
+// The carry knobs (carrierCarry, tacklerCarry) slow a player's run-in over the EASE before the handoff, so the speed he hands to
+// physics is the speed his keyed motion just had: his path (and clip) clock runs at a rate easing from 1 down to carry.
+// tau = path time at sim time t; the rate is 1 - (1 - carry) * smoothstep(u), whose integral over u is u^3 - u^4 / 2.
+function pathClock(carry, tHandoff) {
+  if (carry === 1) return (t) => t;
+  const t0 = tHandoff - EASE;
+  return (t) => { if (t <= t0) return t; const u = (t - t0) / EASE; return u <= 1 ? t0 + EASE * (u - (1 - carry) * (u * u * u - u * u * u * u / 2)) : t0 + EASE * (1 - (1 - carry) / 2) + (t - tHandoff) * carry; };
+}
+
 export function bakeContact(sim, spec, actorFor, CANNON, opts = {}) {
   const { tune, tContact, tStart, tHandoff, tEnd } = spec, hz = tune.recordHz, nE = Math.round(EASE * hz);
   const ids = [spec.carrier, ...spec.tacklers.map((t) => t.id)];
   const actors = ids.map((id) => actorFor(sim.by[id]));
   const launch = Object.fromEntries(spec.tacklers.map((t) => [t.id, t.tLaunch]));
   const springs = ids.map(() => ({}));
+  const tau = ids.map((id, j) => pathClock(j === 0 ? tune.carrierCarry : tune.tacklerCarry, tHandoff));
   const nSamples = Math.floor((tEnd - tStart) * hz + 1e-6) + 1;
   const bake = { t0: tStart, t1: tStart + (nSamples - 1) / hz, hz, ids, frames: {}, torso: {}, ball: [], downAt: {}, iHandoff: -1 };
   for (const id of ids) { bake.frames[id] = []; bake.torso[id] = []; bake.downAt[id] = Infinity; }
@@ -166,10 +174,10 @@ export function bakeContact(sim, spec, actorFor, CANNON, opts = {}) {
       if (k === 0 || recordNow || next >= tHandoff || clock >= tHandoff) {
         const dtp = k === 0 ? dt : clock - poseClock; poseClock = clock;
         ids.forEach((id, j) => {
-          const a = actors[j], st = evalActor(sim.by[id], clock);
+          const a = actors[j], st = evalActor(sim.by[id], tau[j](clock));
           if (k === 0) a.apply(st, null, null); // the mixer's first pose after a clip switch differs from its steady state: settle it so the bake never depends on what the actor did before
           a.apply(st, null, null);
-          if (launch[id] !== undefined) a.applyToy(toyTargets('tackler', spec.kind, clock - launch[id]), springs[j], dtp);
+          if (launch[id] !== undefined) { const toy = toyTargets('tackler', spec.kind, clock - launch[id]); if (toy.pitch > tune.pitchCap) toy.pitch = tune.pitchCap; a.applyToy(toy, springs[j], dtp); }
           a.group.updateMatrixWorld(true);
           const lo = lowestBottom(a); if (lo < KEYED_FLOOR) a.pivot.position.y += KEYED_FLOOR - lo; // the toy's lift never sinks a part into the turf
         });
@@ -177,8 +185,8 @@ export function bakeContact(sim, spec, actorFor, CANNON, opts = {}) {
           const now = actors.map((a) => a.segments());
           const lows = actors.map((a) => lowestBottom(a));
           sHand = actors.map((a) => { a.rootBone.matrixWorld.decompose(_v, _a, _w); return _w.toArray(); });
-          const path = ids.map((id) => { const a = evalActor(sim.by[id], clock), b = evalActor(sim.by[id], prevClock); return { a, b, speed: Math.hypot(a.x - b.x, a.z - b.z) / (clock - prevClock) }; });
-          const segs = now.map((n, j) => withVelocity(n, prevSegs[j], dt, path[j].speed, j === 0 ? tune.carrierCarry : tune.tacklerCarry));
+          const path = ids.map((id, j) => { const a = evalActor(sim.by[id], tau[j](clock)), b = evalActor(sim.by[id], tau[j](prevClock)); return { a, b, speed: Math.hypot(a.x - b.x, a.z - b.z) / (clock - prevClock) }; });
+          const segs = now.map((n, j) => withVelocity(n, prevSegs[j], dt, path[j].speed));
           const fix = cleanUp(segs, lows);
           if (opts.onHandoff) opts.onHandoff({ clock, prevClock, dt, ids, segs, prev: prevSegs, path, moved: fix.off.some((o) => o.some((x) => Math.abs(x) > 1e-9)), overlap: fix.overlap, off: fix.off });
           world = makeWorld(CANNON, tune, tContact);
@@ -210,7 +218,7 @@ export function bakeContact(sim, spec, actorFor, CANNON, opts = {}) {
         if (!world) return; // down only counts once physics has the body: linemen start crouched below DOWN_Y
         if (f.torso[1] < DOWN_Y) { if (run[j] === null) run[j] = t; if (bake.downAt[id] === Infinity && t - run[j] >= DOWN_FOR - 1e-9) bake.downAt[id] = run[j]; } else run[j] = null;
       });
-      if (!world) { const b = sim.ballAt(clock); bake.ball.push([b.x, b.y, b.z]); }
+      if (!world) { const b = sim.ballAt(tau[0](clock)); bake.ball.push([b.x, b.y, b.z]); }
       else {
         carrierActor.applyBaked(bake.frames[spec.carrier][i]); carrierActor.group.updateMatrixWorld(true);
         bake.ball.push(carrierActor.bones.torso.localToWorld(_v.fromArray(BALL_LOCAL)).toArray());

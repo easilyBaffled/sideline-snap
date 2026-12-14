@@ -1,6 +1,7 @@
 // Deterministic play simulation: every actor and the ball are pure functions of time t (seconds after snap).
 // That lets the game re-pose the whole field at any moment (for the rival's photo, replays and grading).
 import { ROSTER } from '../data/teams.js';
+import { pileStop } from './contactspec.js';
 
 const F_OFF = Math.PI / 2, F_DEF = -Math.PI / 2, F_SIDE = Math.PI;
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -173,14 +174,11 @@ export function buildPlay(p) {
   // ---------- defense ----------
   const ol = actors.filter((a) => a.role === 'OL');
   const nearestOL = (z) => ol.reduce((m, o) => (Math.abs(o.z - z) < Math.abs(m.z - z) ? o : m));
+  const tgtAtActor = (a, t) => evalKf(a.kf.slice().sort((x, y) => x.t - y.t), t);
   const tgtAt = (t) => { const k = evalKf(target.kf.slice().sort((a, b) => a.t - b.t), t); return k; };
-  // On a contact snap the baked pile slides on past the spot in the carrier's direction: pursuers headed for a spot ahead of him
-  // pull up further out (up to 4.2 yd instead of 2.6) so nobody stands in the fallen bodies.
-  const pileDir = (() => {
-    if (!(p.end && p.tackler && !p.td)) return null;
-    const a = tgtAt(endT - 0.2), b = tgtAt(endT - 0.12), l = Math.hypot(b.x - a.x, b.z - a.z);
-    return l > 0.05 ? [(b.x - a.x) / l, (b.z - a.z) / l] : null;
-  })();
+  // On a contact snap the baked pile slides and rolls out of the carrier's spot in a direction only the physics knows, so every pursuer
+  // who is not in the bake stops short on his own side of the spot, PILE_STOP yd out (4.5, or the measured pile reach plus 1.5 when that is more).
+  const pile = !!(p.end && p.tackler && !p.td), PILE_STOP = pile ? pileStop(p) : 0;
   for (const a of actors.filter((a) => a.team === 'NE')) {
     const special = a.num === p.tackler || a.num === p.tackler2 || a.num === p.coverDB;
     if (a.role === 'DL' && !(p.wide96 && a.num === 96)) {
@@ -217,7 +215,12 @@ export function buildPlay(p) {
       else if (p.td) K(a, tc, cx - 1.7, p.catch.z + 1.9, 'sprint');
       else K(a, tc, cx + 0.9, p.catch.z + (p.catch.z > 0 ? -0.5 : 0.5), contest);
       if (a.num === p.tackler) { K(a, endT - 0.05, endX + 0.6, endZ, 'holding-both'); K(a, endT, endX + 0.5, endZ, 'die'); }
-      else if (p.kind === 'catch' && !p.td) { K(a, endT + 0.2, endX + 1.6, endZ - 0.8, 'sprint'); K(a, endT + 0.9, endX + 1.4, endZ - 1.1, 'idle'); }
+      else if (p.kind === 'catch' && !p.td && !pile) { K(a, endT + 0.2, endX + 1.6, endZ - 0.8, 'sprint'); K(a, endT + 0.9, endX + 1.4, endZ - 1.1, 'idle'); }
+      else if (p.kind === 'catch' && !p.td) {
+        const at = tgtAtActor(a, endT), dx = at.x - endX, dz = at.z - endZ, d = Math.hypot(dx, dz) || 1, r = Math.max(PILE_STOP, d);
+        const sx = endX + dx / d * r, sz = endZ + dz / d * r; // out along the ray from the spot through where he stands, to the stop radius
+        K(a, endT + Math.max(0.2, (r - d) / 8), sx, sz, 'sprint'); K(a, endT + Math.max(0.2, (r - d) / 8) + 0.7, sx, sz, 'idle');
+      }
       else { K(a, tc + 0.6, cx + 1.8, p.catch.z, 'walk'); K(a, tc + 1.6, cx + 2.0, p.catch.z, 'idle'); }
       continue;
     }
@@ -225,8 +228,11 @@ export function buildPlay(p) {
     const hitman = a.num === p.tackler || a.num === p.tackler2;
     const drop = a.role === 'LB' ? 4.5 : a.role === 'S' ? 5 : 3;
     const ang = (a.num * 1.7) % (Math.PI * 2);
-    const ring = 2.6 + (pileDir && !hitman ? 1.6 * Math.max(0, Math.cos(ang) * pileDir[0] + Math.sin(ang) * pileDir[1]) : 0);
-    const ox = endX + Math.cos(ang) * (a.num === p.tackler ? 0.5 : ring), oz = endZ + Math.sin(ang) * (a.num === p.tackler ? 0.4 : ring);
+    let ox = endX + Math.cos(ang) * (a.num === p.tackler ? 0.5 : 2.6), oz = endZ + Math.sin(ang) * (a.num === p.tackler ? 0.4 : 2.6);
+    if (pile && !hitman) { // the spot on the ray from the end spot back toward where he comes from, so his straight run never crosses the pile
+      const fx = a.x + drop - endX, fz = a.z - endZ, d = Math.hypot(fx, fz) || 1;
+      ox = endX + fx / d * PILE_STOP; oz = endZ + fz / d * PILE_STOP;
+    }
     let t0 = Math.max(1.1, (p.kind === 'run' ? 0.7 : tc - 0.4)), from = { x: a.x + drop, z: a.z };
     if (hitman && Math.hypot(ox - from.x, oz - from.z) / Math.max(0.1, endT - t0) > HIT_RUN) { // too far to arrive at a human pace after the drop: pursue from the snap
       const dist0 = Math.hypot(ox - a.x, oz - a.z);

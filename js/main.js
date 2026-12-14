@@ -123,15 +123,17 @@ function poseAt(t) {
   let rs = lerp(G.rivalFrom, G.rivalTo, k);
   if (G.phase !== 'title' && Math.abs(rs - G.s) < 3.5) rs = G.s + (rs >= G.s ? 3.5 : -3.5); // she won't stand on top of you
   const rp = rivalWorld(rs);
+  // Inside the recording the ball rides the carrier's chest; once physics has him, he holds it (the sim's own ball may be loose by then).
+  const held = (u) => (u >= bk.t0 + bk.iHandoff / bk.hz ? { holder: bk.ids[0], air: false, spin: false } : {});
   const bb = bk && bakeBall(bk, t), bp = bk && bakeBall(bk, t - 0.02);
-  const b = bb ? { ...sim.ballAt(t), ...bb } : sim.ballAt(t);
+  const b = bb ? { ...sim.ballAt(t), ...bb, ...held(t) } : sim.ballAt(t);
   const face = Math.atan2(b.x - rp.x, b.z - rp.z);
   rival.group.visible = true;
   rival.apply({ x: rp.x, z: rp.z, f: face, anim: k < 1 && Math.abs(G.rivalTo - G.rivalFrom) > 1 ? 'sprint' : 'holding-both', animT: t + 10, pre: false });
   rival.cam.visible = true;
   states.RIVAL = { x: rp.x, z: rp.z, f: face, anim: 'idle', id: 'RIVAL', num: -1, team: 'PH', vis: true, who: 'Your rival' };
   // ball
-  ball.apply(b, t, bp ? { ...sim.ballAt(t - 0.02), ...bp } : sim.ballAt(t - 0.02)); G.ball = b;
+  ball.apply(b, t, bp ? { ...sim.ballAt(t - 0.02), ...bp, ...held(t - 0.02) } : sim.ballAt(t - 0.02)); G.ball = b;
   // fx
   fx.star.visible = false; fx.lines.visible = false;
   for (const pk of sim.peaks) {
@@ -764,7 +766,7 @@ window.__game = {
   moveTo(x) { G.s = G.sTarget = trackS({ x }); }, moveEnd(z) { G.s = G.sTarget = trackS({ end: z }); },
   setSaver: (fn) => UI.setSaver(fn), states: () => states, photoCam, cam, VF: () => VF, info: () => ({ ...renderer.info.render, crowd: world.crowdCount, crowdTris: world.crowdTris }), endPlay, beginPlay, finishDrive, UI,
   // actor hooks for tools/actor-check.mjs
-  bake: () => G.bake || null, bakeReady: () => G.bakePending || Promise.resolve(), rivalShot,
+  bake: () => G.bake || null, ballAt: () => ball.group.position.toArray(), bakeReady: () => G.bakePending || Promise.resolve(), rivalShot,
   actorFor: (id) => pool.get(id),
   lowestPoint(id) { // lowest world y over the actor's skinned body vertices, skinning applied
     const A = pool.get(id), m = A.rig.body, v = new THREE.Vector3(); let lo = Infinity;

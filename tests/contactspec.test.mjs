@@ -1,5 +1,5 @@
 import test from 'node:test'; import assert from 'node:assert/strict';
-import { contactSpec, TUNE_DEFAULT, TUNING } from '../js/contactspec.js';
+import { contactSpec, TUNE_DEFAULT, TUNING, PILE_REACH, pileStop } from '../js/contactspec.js';
 import { buildPlay } from '../js/sim.js';
 import { DRIVE } from '../data/drive.js';
 
@@ -45,6 +45,9 @@ test('TUNE_DEFAULT holds the spike values; TUNING only touches contact snaps and
   assert.equal(TUNE_DEFAULT.fadeTo, 0.3);
   assert.equal(TUNE_DEFAULT.carrierCarry, 1); // the per-snap knobs are neutral by default
   assert.equal(TUNE_DEFAULT.tacklerCarry, 1);
+  assert.equal(TUNE_DEFAULT.pitchCap, Infinity);
+  assert.equal(TUNE_DEFAULT.headTurfFriction, 1.6);
+  assert.equal(TUNE_DEFAULT.turfFriction, 1.1);
   for (const k of Object.keys(TUNING)) assert.ok(spec(+k), `TUNING ${k} is a contact snap`);
   for (const [k, o] of Object.entries(TUNING)) {
     const t = spec(+k).tune;
@@ -52,4 +55,10 @@ test('TUNE_DEFAULT holds the spike values; TUNING only touches contact snaps and
     assert.equal(t.gravity, -15); // everything else stays the default
   }
   assert.equal(spec(0).tune.carrierCarry, 1);
+});
+
+test('pileStop: 4.5 yd unless the measured pile reach plus 1.5 is more', () => {
+  assert.equal(pileStop(DRIVE[4]), 4.5);
+  for (const [k, reach] of Object.entries(PILE_REACH)) assert.equal(pileStop(DRIVE[+k]), Math.max(4.5, reach + 1.5));
+  assert.ok(pileStop(DRIVE[3]) > 4.5);
 });
