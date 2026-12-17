@@ -69,6 +69,17 @@ const G = (p, k) => p.evaluate((k) => JSON.parse(JSON.stringify(__game.G[k])), k
   if ((await p.evaluate(() => __game.G.frames.length)) !== n0 + 1) await fail('(f) a live tap did not shoot'); ok('(f) a tap shoots during the play');
   if (errs.length) await fail('page errors ' + errs); await p.close();
 }
+{ // (g) a jog still under way at the snap stops there: you hold your spot through the play
+  const { p, errs } = await open();
+  await p.evaluate(() => { let n = 0; while (__game.G.t < -0.25 && n++ < 900) __game.step(1 / 30, 1); });
+  const r = await rect(p, 'map'), s0 = await G(p, 'sTarget');
+  await p.touchscreen.tap(r.x + r.w * (s0 < 30 ? 0.9 : 0.1), r.y + r.h * 0.5);
+  const res = await p.evaluate(() => { let n = 0; while (__game.G.t < 0.2 && n++ < 900) __game.step(1 / 30, 1); const a = __game.G.s; __game.step(1 / 30, 30); return { phase: __game.G.phase, a, b: __game.G.s, target: __game.G.sTarget }; });
+  if (res.phase !== 'live') await fail('(g) never went live');
+  if (Math.abs(res.b - res.a) > 0.01) await fail(`(g) still jogging during the play: ${res.a.toFixed(2)} -> ${res.b.toFixed(2)} (target ${res.target})`);
+  ok('(g) a jog under way at the snap stops at the snap');
+  if (errs.length) await fail('page errors ' + errs); await p.close();
+}
 { // (d) framing applies under 1.5x: same play twice, one with a drag, the camera points differently
   const yaws = [];
   for (const withDrag of [false, true]) {

@@ -564,7 +564,7 @@ function update(dt) {
   if (G.tut) tutorialTick();
   if (G.phase !== 'sheet' && G.phase !== 'scout') {
     if (!(G.tut && G.phase === 'pre' && G.tut.step < 4)) G.t += dt; // the practice clock waits for you
-    if (G.phase === 'pre' && G.t >= 0) { G.phase = 'live'; sound.hut(); sound.crowdLevel(0.45, 0.4); world.cheer.value = 0; }
+    if (G.phase === 'pre' && G.t >= 0) { G.phase = 'live'; G.sTarget = G.s; sound.hut(); sound.crowdLevel(0.45, 0.4); world.cheer.value = 0; } // your spot locks at the snap, mid-jog too
     if (G.phase === 'live' && G.t >= G.sim.tOver) { endPlay(); return; }
   }
   // jog
