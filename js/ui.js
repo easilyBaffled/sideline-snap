@@ -28,7 +28,7 @@ export function hideScreen() { $('screen').classList.add('hidden'); $('screen').
 const on = (id, fn) => { const el = $(id); if (el) el.addEventListener('click', fn); };
 
 // ---------- title ----------
-export function showTitle(store, onStart, onTutorial, onSpeed) {
+export function showTitle(store, onStart, onTutorial, onSpeed, motion = null) {
   const got = RARES.filter((r) => store.rares[r]).length, bk = Object.keys(BINDER).filter((n) => store.binder[n]).length;
   const tier = tierFor(store.best || 0), first = !store.tutorialDone;
   screen(`
@@ -45,6 +45,7 @@ export function showTitle(store, onStart, onTutorial, onSpeed) {
         <div class="note"><b>Your rival</b> is on the same sideline. Watch where she stands, then compare shots.</div>
       </details>
       ${speedRow(store.speed)}
+      ${motion ? motionRow(store.motion, store.motionSens) : ''}
       <div class="k" style="font-size:12px;margin-top:6px;display:flex;justify-content:space-between"><span>CREDENTIAL: ${tier[0]}</span><span>RARE ${got}/6 · BINDER ${bk}/8</span></div>
     </div>`)}
     <div style="height:10px"></div>
@@ -52,8 +53,22 @@ export function showTitle(store, onStart, onTutorial, onSpeed) {
     <div style="height:8px"></div>
     ${btn('tutBtn', first ? 'PRACTICE SNAP FIRST' : 'PRACTICE', 'alt')}`, 'dim', 'flex-start');
   bindSpeed(onSpeed);
-  on('startBtn', () => { hideScreen(); onStart(); });
-  on('tutBtn', () => { hideScreen(); onTutorial(); });
+  if (motion) bindMotion(motion);
+  // the motion permission prompt has to come from this tap
+  on('startBtn', () => { if (motion) motion.onPlay(); hideScreen(); onStart(); });
+  on('tutBtn', () => { if (motion) motion.onPlay(); hideScreen(); onTutorial(); });
+}
+// motion aim: on/off and sensitivity, offered only where the phone's motion sensor can reach the page
+function motionRow(on, sens) {
+  return `<div class="speed"><span class="k">MOTION AIM</span><button class="btn ast mot ${on ? '' : 'alt'}" aria-pressed="${on}"><span>${on ? 'ON' : 'OFF'}</span></button><input type="range" class="msens" min="0.5" max="2" step="0.1" value="${sens}" aria-label="Motion aim sensitivity"${on ? '' : ' disabled'}></div>`;
+}
+function bindMotion(m) {
+  const b = document.querySelector('#screen .mot'), r = document.querySelector('#screen .msens');
+  b.addEventListener('click', () => {
+    const on = b.getAttribute('aria-pressed') !== 'true';
+    b.setAttribute('aria-pressed', on); b.classList.toggle('alt', !on); b.firstElementChild.textContent = on ? 'ON' : 'OFF'; r.disabled = !on; m.onToggle(on);
+  });
+  r.addEventListener('input', () => m.onSens(+r.value));
 }
 
 // ---------- game speed ----------
