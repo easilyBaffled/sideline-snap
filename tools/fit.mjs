@@ -41,6 +41,8 @@ for (const [w, h] of SIZES) {
     await p.click('#nextBtn');
   }
   await check('file');
+  const ft = await p.evaluate(() => { const t = document.querySelector('#screen .title').getBoundingClientRect(), u = document.querySelector('#screen .sub').getBoundingClientRect(); return [t.bottom, u.top]; });
+  if (ft[0] > ft[1] + 1) await fail(`${tag} file title covers its subtitle ${JSON.stringify(ft)}`);
   await p.evaluate(() => [...document.querySelectorAll('#screen .thumb')].slice(0, 3).forEach((e) => e.click()));
   await p.click('#fileBtn'); await check('review');
   await p.click('#revBtn'); await p.click('#revBtn'); await p.click('#revBtn'); await check('mag');

@@ -57,6 +57,7 @@ function layout() {
   $('bottom').style.left = VF.x + 'px'; // the map and snap bar run under the viewfinder, so the left column reaches the bottom
   const mc = $('map'), r = mc.getBoundingClientRect(), dpr = Math.min(2, window.devicePixelRatio || 1);
   mc.width = Math.max(10, r.width * dpr); mc.height = Math.max(10, r.height * dpr);
+  UI.placeBelowReads(); // the coach and tip follow a new screen height
 }
 window.addEventListener('resize', layout);
 
@@ -715,7 +716,7 @@ function hudFrame() {
   const b = G.ball; _v.set(b.x, b.y, b.z).project(cam);
   const behind = _v.z > 1; let nx = _v.x, ny = _v.y; if (behind) { nx = -nx; ny = -ny; }
   const off = behind || Math.abs(nx) > 1 || Math.abs(ny) > 1;
-  UI.offBall(off, nx, ny, W, H);
+  UI.offBall(off, nx, ny, W, H, VF);
   UI.cadence(G.phase === 'pre' && G.t > -1.1 ? proj(states.NYG10.x, 2.5, states.NYG10.z) : null);
   // snap bar + zoom + map
   if (G.phase === 'pre') UI.snapBar(-G.t / G.pre, G.tut && G.tut.step < 4 ? 'CLOCK STOPPED · PRACTICE' : `SNAP IN ${Math.ceil(-G.t / store.speed)}` + (G.idx < 2 && !G.tut ? ' · ZOOM IN TO READ TELLS' : ''), false);

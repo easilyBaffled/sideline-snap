@@ -95,6 +95,11 @@ const fmt = (o) => `${o.n}[${[o.l, o.t, o.r, o.b].map(Math.round)}]`;
     if (!c.length) await fail(`(i) ${w}x${h} coach not showing`);
     if (hit(c[0], vf)) await fail(`(i) ${w}x${h} coach ${fmt(c[0])} covers the viewfinder ${fmt(vf)}`);
     if (c[0].b > h + 1) await fail(`(i) ${w}x${h} coach runs off the bottom ${fmt(c[0])}`);
+    if (w === 667) { // Safari's bars appear: 35 px shorter, the coach must re-place
+      await p.setViewport({ width: w, height: 340, isMobile: true, hasTouch: true }); await new Promise((r) => setTimeout(r, 300));
+      const c2 = await box(p, '#coach'), v2 = await vfBox(p);
+      if (c2[0].b > 341 || hit(c2[0], v2)) await fail(`(i) ${w}x340 after a resize the coach is ${fmt(c2[0])}, viewfinder ${fmt(v2)}`);
+    }
     if (errs.length) await fail('page errors ' + errs); await p.close();
   }
   ok('(i) practice coach stays off the viewfinder');
@@ -108,6 +113,30 @@ const fmt = (o) => `${o.n}[${[o.l, o.t, o.r, o.b].map(Math.round)}]`;
   const l = await p.evaluate(() => window.__locks);
   if (l.length !== 1 || l[0] !== 'landscape') await fail('(k) orientation lock calls ' + JSON.stringify(l));
   if (errs.length) await fail('(k) page errors ' + errs); ok('(k) PLAY asks for landscape; a refusal is harmless'); await p.close();
+}
+{ // (j) practice scouting: the coach stays off the scouting card's header, cards and buttons
+  for (const [w, h] of SIZES) {
+    const { p, errs } = await open({ width: w, height: h, isMobile: true, hasTouch: true });
+    await p.evaluate(() => __game.tutorial()); await p.waitForFunction(() => __game.G.phase === 'scout', { timeout: 30000 }); await new Promise((r) => setTimeout(r, 600));
+    const c = (await box(p, '#coach'))[0], parts = [...(await box(p, '#scoutHead')), ...(await box(p, '#scout .scard')), ...(await box(p, '#readyBtn')), ...(await box(p, '#scoutBinder'))];
+    if (!c) await fail(`(j) ${w}x${h} coach not showing`);
+    for (const q of parts) if (hit(c, q)) await fail(`(j) ${w}x${h} coach ${fmt(c)} covers ${fmt(q)}`);
+    if (c.b > h + 1 || c.t < -1) await fail(`(j) ${w}x${h} coach off screen ${fmt(c)}`);
+    if (errs.length) await fail('page errors ' + errs); await p.close();
+  }
+  ok('(j) practice coach clear of the scouting card');
+}
+{ // (l) the off-screen ball arrow sits inside the viewfinder, on both sides
+  const { p, errs } = await open(); await toPre(p);
+  for (const dx of [-25, 25]) {
+    await p.evaluate((dx) => { __game.setZoom(5); const b = __game.ballAt(); __game.aimAt(b[0] + dx, 1, b[2]); __game.step(1 / 60, 1); }, dx);
+    const a = await box(p, '#offball'), vf = await vfBox(p);
+    if (!a.length) await fail(`(l) aiming ${dx} m off the ball shows no arrow`);
+    const m = { l: (a[0].l + a[0].r) / 2, r: (a[0].l + a[0].r) / 2, t: (a[0].t + a[0].b) / 2, b: (a[0].t + a[0].b) / 2 };
+    if (m.l < vf.l || m.l > vf.r || m.t < vf.t || m.t > vf.b) await fail(`(l) arrow ${fmt(a[0])} outside the viewfinder ${fmt(vf)}`);
+  }
+  ok('(l) off-screen ball arrow stays inside the viewfinder');
+  if (errs.length) await fail('page errors ' + errs); await p.close();
 }
 ok('all');
 await b.close();

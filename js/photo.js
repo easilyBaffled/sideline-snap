@@ -71,7 +71,7 @@ export function actorBox(cam, st) {
   const head = proj(cam, st.x, st.anim === 'die' ? 0.9 : 1.95, st.z), feet = proj(cam, st.x, 0, st.z), mid = proj(cam, st.x, 1.15, st.z);
   const side = proj(cam, st.x + 0.5 * Math.cos(st.f), 1.15, st.z - 0.5 * Math.sin(st.f));
   const h = Math.abs(head.y - feet.y);
-  const hw = Math.max(Math.abs(side.x - mid.x), h * 0.22);
+  const hw = Math.max(Math.abs(side.x - mid.x), (h * 0.176) / cam.aspect); // body-width floor: same width on screen for any frame shape (0.22 h on the tuned 4:5)
   return { head, feet, mid, h, hw, depth: cam.position.distanceTo(v.set(st.x, 1.1, st.z)) };
 }
 

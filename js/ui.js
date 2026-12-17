@@ -182,11 +182,12 @@ export function tags(list) {
     d.style.left = t.x + 'px'; d.style.top = t.y + 'px';
   });
 }
-export function offBall(off, nx, ny, W, H) {
+export function offBall(off, nx, ny, W, H, VF) {
   const el = $('offball'); el.classList.toggle('hidden', !off); if (!off) return;
   const a = Math.atan2(-ny, nx), m = Math.max(Math.abs(nx), Math.abs(ny)) || 1;
   const x = (nx / m * 0.5 + 0.5) * W, y = (-ny / m * 0.5 + 0.5) * H;
-  el.style.left = Math.min(W - 26, Math.max(26, x)) + 'px'; el.style.top = Math.min(H - 220, Math.max(130, y)) + 'px';
+  // pinned to the viewfinder's edge on the ball's side, where you are looking
+  el.style.left = Math.min(VF.x + VF.w - 22, Math.max(VF.x + 22, x)) + 'px'; el.style.top = Math.min(VF.y + VF.h - 22, Math.max(VF.y + 22, y)) + 'px';
   el.style.transform = `rotate(${a + Math.PI / 2}rad)`;
 }
 export function cadence(p) {
@@ -261,7 +262,7 @@ export function showFile(results, cb) {
   const sel = new Set(list.slice().sort((a, b) => b.r.best.g.score - a.r.best.g.score).slice(0, 0).map((o) => o.i));
   const draw = () => {
     screen(`
-      <div class="row" style="margin-bottom:8px"><div style="flex:1;min-width:0"><div class="title" style="font-size:28px;margin:10px 0 4px">FILE 3 SHOTS</div>
+      <div class="row" style="margin-bottom:8px"><div style="flex:1;min-width:0"><div class="title" style="font-size:28px;margin:10px 0 22px">FILE 3 SHOTS</div>
         <div class="sub ol" style="font-size:13px">YOUR BEST FRAME FROM EACH SNAP · ${sel.size}/${need} PICKED</div></div>
         ${btn('fileBtn', sel.size === need ? 'SEND TO THE EDITOR ▶' : `PICK ${need - sel.size} MORE`, sel.size === need ? '' : 'alt')}</div>
       <div class="grid6 grow scroll" style="align-content:start">${list.map(({ r, i }) => `<div class="thumb ${sel.has(i) ? 'sel' : ''}" data-i="${i}"><img src="${r.best.img}"><div class="who">SNAP ${i + 1}</div>${r.best.g.rares && r.best.g.rares.length ? `<div class="rr">${RARE_LABELS[r.best.g.rares[0]]}</div>` : ''}<div class="g">${r.best.g.score}</div></div>`).join('') || '<div class="p ol">No frames this drive. Replay and shoot.</div>'}</div>
@@ -377,22 +378,21 @@ export function showScout(o, onToggle, onReady, onBinder) {
     return `<button class="scard ${owned ? 'own' : ''}" data-id="${c.id}" ${dis ? 'disabled' : ''} aria-pressed="${owned}">
       <span class="sh"><span class="k">${c.name}</span><span class="pips">${pips}</span></span><span class="sb">${esc(reveal)}</span></button>`;
   };
-  screen(`<div id="scout" class="cut" style="--c:14px;max-height:100%;min-height:0"><div class="fill cols" style="padding:10px 11px 11px">
-      <div class="col" style="flex:0.8">
-      <div class="k" style="font-size:12px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:4px">
+  screen(`<div id="scout" class="cut" style="--c:14px;max-height:100%;min-height:0"><div class="fill" style="padding:9px 11px 10px">
+      <div id="scoutHead" class="k" style="font-size:12px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:4px">
         <span>SCOUTING · ${free ? 'PRACTICE' : `SNAP ${idx + 1}/${total}`} · ${['', '1ST', '2ND', '3RD', '4TH'][p.down]} & ${p.dist}</span>
         <span class="batt" aria-label="Energy ${free ? 'free' : L.left + ' of ' + pool}">${bars}${free ? '<em>FREE</em>' : ''}</span></div>
-      ${tip ? `<div class="p" style="font-size:12.5px;margin:7px 0 2px;padding:5px 8px;background:var(--gold);border:2.5px solid var(--ink)"><b class="k">EDITOR</b> ${esc(tip)}</div>` : ''}
-      <div class="grow"></div>
-      <div style="display:flex;gap:8px;margin-top:8px">${btn('scoutBinder', 'BINDER', 'alt')}${btn('readyBtn', 'READY ▶')}</div>
-      </div>
-      <div class="col scroll" style="flex:1.4">
-      <div class="k" style="font-size:10.5px;margin:0 0 4px;opacity:.65">INTEL</div>
+      ${tip ? `<div class="p" style="font-size:12px;margin:6px 0 0;padding:4px 8px;background:var(--gold);border:2.5px solid var(--ink)"><b class="k">EDITOR</b> ${esc(tip)}</div>` : ''}
+      <div class="k" style="font-size:10.5px;margin:6px 0 4px;opacity:.65">INTEL</div>
       <div class="sgrid">${CARDS.filter((c) => c.kind === 'intel').map(card).join('')}</div>
-      <div class="k" style="font-size:10.5px;margin:7px 0 4px;opacity:.65">HELP DURING THE PLAY</div>
+      <div class="k" style="font-size:10.5px;margin:6px 0 4px;opacity:.65">HELP DURING THE PLAY</div>
       <div class="sgrid">${CARDS.filter((c) => c.kind === 'help').map(card).join('')}</div>
-      </div>
+      <div style="display:flex;gap:8px;margin-top:8px">${btn('scoutBinder', 'BINDER', 'alt')}${btn('readyBtn', 'READY ▶')}</div>
     </div></div>`, 'dim', 'flex-end');
+  { // the card starts where the viewfinder does, so the editor's left column (reads, tip, practice coach) stays clear
+    const sc = $('scout'), vl = $('vf').getBoundingClientRect().left, from = sc.getBoundingClientRect().left;
+    if (vl > from) sc.style.marginLeft = Math.round(vl - from) + 'px';
+  }
   $('readyBtn').style.flex = '1';
   if (pending) { $('readyBtn').textContent = '…'; $('readyBtn').style.opacity = '.55'; } // the contact bake is still running
   document.querySelectorAll('#scout .scard').forEach((b) => b.addEventListener('click', () => onToggle(b.dataset.id)));
