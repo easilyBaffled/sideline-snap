@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { RARE_LABELS } from '../data/drive.js';
 
-export const PHOTO_W = 640, PHOTO_H = 800;
+export const PHOTO_W = 960, PHOTO_H = 640;
 
 // ---------- depth of field + vignette pass ----------
 const dofMat = new THREE.ShaderMaterial({
@@ -99,7 +99,7 @@ export function gradeFrame({ cam, t, sim, states, ball, focus, photogPos, byId }
   for (const { a, w } of feat) {
     const st = byId[a.id]; if (!st) continue;
     const b = actorBox(cam, st);
-    const n = { parts: {}, notes: [] };
+    const n = { parts: {}, notes: [], cx: Math.max(-1, Math.min(1, b.mid.x)) }; // cx: where he sits across the frame
     const fullIn = inF(b.head, 0.02) && inF(b.feet, 0.05) && Math.abs(b.mid.x) + b.hw * 0.6 <= 1.02;
     const midIn = inF(b.mid);
     const overlap = b.mid.z < 1 && Math.abs(b.mid.x) - b.hw < 0.98 && Math.min(b.head.y, b.feet.y) < 1 && Math.max(b.head.y, b.feet.y) > -1;
@@ -164,7 +164,7 @@ export function gradeFrame({ cam, t, sim, states, ball, focus, photogPos, byId }
     n.score = Math.round(Math.min(100, score)); n.parts = parts; n.rares = rares; n.who = a; n.size = size; n.dt = dt; n.peak = peak.k.label;
     if (!best || n.score > best.score) best = n;
   }
-  if (!best) best = { score: 0, parts: {}, notes: [{ v: -30, s: 'Nobody who matters is in this frame.' }], rares: [] };
+  if (!best) best = { score: 0, parts: {}, cx: 0, notes: [{ v: -30, s: 'Nobody who matters is in this frame.' }], rares: [] };
   best.rares = best.rares || [];
   best.notes.sort((p, q) => Math.abs(q.v) - Math.abs(p.v));
   return best;

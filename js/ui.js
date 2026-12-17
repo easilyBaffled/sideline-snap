@@ -3,6 +3,9 @@ import { BINDER, RARES, RARE_LABELS, DRIVE } from '../data/drive.js';
 import { TEAMS } from '../data/teams.js';
 import { compareNotes } from './photo.js';
 import { CARDS, ENERGY_POOL, canAfford } from './energy.js';
+import { coverCrop } from './crop.js';
+// object-position for a portrait box showing a wide photo: the same slice coverCrop cuts, as a percentage
+const coverPos = (cx) => { const r = coverCrop(cx, 960, 640); return Math.round((r.sx / (960 - r.sw)) * 100); };
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -305,7 +308,7 @@ export function showMag(data, onReplay, onBinder) {
   screen(`
     <div class="mag grow" style="display:flex;flex-direction:column">
       <div style="position:relative;flex:1;min-height:0;background:var(--ink)">
-        <img src="${cover.best.img}" data-save="Sideline Snap - Snap ${cover.play.id} - ${cover.best.g.score}.jpg" data-cap="SNAP ${cover.play.id} · ${cover.best.g.score} PTS" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover">
+        <img src="${cover.best.img}" data-save="Sideline Snap - Snap ${cover.play.id} - ${cover.best.g.score}.jpg" data-cap="SNAP ${cover.play.id} · ${cover.best.g.score} PTS" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:${coverPos(cover.best.g.cx)}% 50%">
         <div style="position:absolute;left:10px;top:6px;right:10px;display:flex;justify-content:space-between;align-items:flex-start">
           <div class="mast">THE<br>SPIRAL</div><div class="k" style="font-size:10px;background:var(--paper);border:2px solid var(--ink);padding:3px 5px;margin-top:6px">FEB 4, 2008<br>SUPER BOWL EXTRA</div>
         </div>
@@ -323,7 +326,7 @@ export function showMag(data, onReplay, onBinder) {
     </div>`)}
     <div style="height:8px"></div>
     <div style="display:flex;gap:8px">${btn('binBtn', 'BINDER', 'alt')}${saver ? btn('coverBtn', 'SAVE COVER', 'alt') : ''}${btn('againBtn', saver ? 'REPLAY' : 'REPLAY THE DRIVE')}</div>`, 'dim');
-  on('coverBtn', async () => { const url = await coverImage(cover.best.img, head(cover), cover.play.id); report(await saver(url, `Sideline Snap - The Spiral cover - Snap ${cover.play.id}.jpg`)); });
+  on('coverBtn', async () => { const url = await coverImage(cover.best.img, head(cover), cover.play.id, cover.best.g.cx); report(await saver(url, `Sideline Snap - The Spiral cover - Snap ${cover.play.id}.jpg`)); });
   $('againBtn').style.flex = '1';
   on('againBtn', () => { hideScreen(); onReplay(); });
   on('binBtn', onBinder);
@@ -402,7 +405,7 @@ function report(status) {
 export function viewPhoto(img, caption, filename) {
   let v = $('viewer');
   if (!v) { v = document.createElement('div'); v.id = 'viewer'; $('app').appendChild(v); }
-  v.innerHTML = `<div class="vin"><div class="thumb" style="aspect-ratio:4/5;width:min(100%, calc(68vh * 0.8));margin:0 auto"><img alt=""></div>
+  v.innerHTML = `<div class="vin"><div class="thumb" style="aspect-ratio:3/2;width:min(100%, calc(68vh * 1.5));margin:0 auto"><img alt=""></div>
     <div class="k" style="color:var(--paper);text-align:center;margin:10px 0;font-size:14px"></div>
     <div style="display:flex;gap:8px">${btn('vClose', 'CLOSE', 'alt')}${saver ? btn('vSave', 'SAVE PHOTO') : ''}</div></div>`;
   v.querySelector('img').src = img; v.querySelector('.k').textContent = caption || '';
@@ -416,11 +419,12 @@ document.addEventListener('click', (e) => {
   if (img) viewPhoto(img.src, img.dataset.cap, img.dataset.save);
 });
 // the magazine cover as one image: photo, masthead, headline, credit
-export async function coverImage(img, headline, snap) {
+export async function coverImage(img, headline, snap, cx = 0) {
   const c = document.createElement('canvas'); c.width = 640; c.height = 800;
   const x = c.getContext('2d');
   const im = new Image(); im.src = img; await im.decode();
-  x.drawImage(im, 0, 0, 640, 800);
+  const cr = coverCrop(cx, im.naturalWidth, im.naturalHeight);
+  x.drawImage(im, cr.sx, cr.sy, cr.sw, cr.sh, 0, 0, 640, 800);
   const ink = '#1b1a2e', stroke = (t, px, py, fill, size, lw) => { x.font = `800 ${size}px Rubik`; x.lineJoin = 'round'; x.lineWidth = lw; x.strokeStyle = ink; x.strokeText(t, px, py); x.fillStyle = fill; x.fillText(t, px, py); };
   x.textBaseline = 'top';
   stroke('THE', 22, 18, '#e8453c', 96, 16); stroke('SPIRAL', 22, 104, '#e8453c', 96, 16);

@@ -5,7 +5,7 @@ import { Actor, Ball } from './actors.js';
 import { buildPlay, evalActor, trackPos, trackS, TRACK } from './sim.js';
 import { DRIVE, GAME, BINDER, RARE_LABELS } from '../data/drive.js';
 import { TEAMS } from '../data/teams.js';
-import { renderPhoto, gradeFrame, focusDistance, PHOTO_H, actorBox, liveChecks } from './photo.js';
+import { renderPhoto, gradeFrame, focusDistance, PHOTO_W, PHOTO_H, actorBox, liveChecks } from './photo.js';
 import { Sound } from './sound.js';
 import * as UI from './ui.js';
 import { newLoadout, toggle, has } from './energy.js';
@@ -41,7 +41,7 @@ const BASE_FOV = 50, MAX_ZOOM = 10, FRAMES = 5, EYE = 1.15, JOG = 9.5;
 function layout() {
   W = window.innerWidth; H = window.innerHeight;
   renderer.setSize(W, H, false); cam.aspect = W / H; cam.updateProjectionMatrix();
-  const vfW = Math.min(W - 88, (H - 330) * 0.8), vfH = vfW * 1.25;
+  const vfW = Math.min(W - 88, (H - 330) * 1.5), vfH = vfW / 1.5;
   VF = { x: (W - vfW) / 2, y: (H - vfH) / 2, w: vfW, h: vfH };
   Object.assign($('vf').style, { left: VF.x + 'px', top: VF.y + 'px', width: VF.w + 'px', height: VF.h + 'px' });
   const th = [['th1', VF.w / 3, 0, 1.5, VF.h], ['th2', (VF.w * 2) / 3, 0, 1.5, VF.h], ['th3', 0, VF.h / 3, VF.w, 1.5], ['th4', 0, (VF.h * 2) / 3, VF.w, 1.5]];
@@ -340,14 +340,14 @@ function rivalShot() {
   const target = new THREE.Vector3(st.x, 1.15, st.z);
   const d = pos.distanceTo(target);
   const vfov = clamp(THREE.MathUtils.radToDeg(2 * Math.atan((2.1 / 0.42) / (2 * d))), BASE_FOV / MAX_ZOOM, 50);
-  photoCam.clearViewOffset(); photoCam.fov = vfov; photoCam.aspect = 0.8; photoCam.position.copy(pos);
+  photoCam.clearViewOffset(); photoCam.fov = vfov; photoCam.aspect = PHOTO_W / PHOTO_H; photoCam.position.copy(pos);
   photoCam.lookAt(target); photoCam.updateMatrixWorld();
   // leave lead room: put the subject on the third behind his motion
   const a1 = evalActor(feat.a, t - 0.1);
   const right = new THREE.Vector3().setFromMatrixColumn(photoCam.matrixWorld, 0);
   const vel = new THREE.Vector3(st.x - a1.x, 0, st.z - a1.z);
   const sgn = vel.dot(right) >= 0 ? 1 : -1;
-  const fw = 2 * d * Math.tan(THREE.MathUtils.degToRad(vfov) / 2) * 0.8;
+  const fw = 2 * d * Math.tan(THREE.MathUtils.degToRad(vfov) / 2) * (PHOTO_W / PHOTO_H);
   target.addScaledVector(right, (sgn * fw) / (ok ? 6 : 2.4));
   photoCam.lookAt(target); photoCam.updateProjectionMatrix(); photoCam.updateMatrixWorld();
   rival.group.visible = false; states.RIVAL.vis = false;
