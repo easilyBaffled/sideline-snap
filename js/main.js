@@ -13,7 +13,6 @@ import { tendencyFor } from '../data/tendencies.js';
 import { contactSpec } from './contactspec.js';
 import { bakeContact, sampleBake, bakeState, bakeBall } from './contact.js';
 import { dragVelocity, coast, sway, Settle } from './handheld.js';
-import { MotionAim } from './motion.js';
 
 const Q = new URLSearchParams(location.search);
 const TEST = Q.has('test');
@@ -56,7 +55,7 @@ window.addEventListener('resize', layout);
 
 // ---------- persistent store ----------
 const STORE_KEY = 'sidelineSnap.v1';
-const store = { binder: {}, rares: {}, best: 0, runs: 0, speed: 0.7, tutorialDone: false, assist: true, motion: true, motionSens: 1 };
+const store = { binder: {}, rares: {}, best: 0, runs: 0, speed: 0.7, tutorialDone: false, assist: true };
 try { Object.assign(store, JSON.parse(localStorage.getItem(STORE_KEY) || '{}')); } catch (e) { /* storage unavailable */ }
 const save = () => { try { localStorage.setItem(STORE_KEY, JSON.stringify(store)); } catch (e) { /* ignore */ } };
 
@@ -64,26 +63,9 @@ const save = () => { try { localStorage.setItem(STORE_KEY, JSON.stringify(store)
 const G = {
   phase: 'loading', idx: 0, sim: null, t: 0, pre: 7, s: 0, sTarget: 0, zoom: 1, yaw: Math.PI, pitch: 0, manual: false,
   frames: [], results: [], reads: new Map(), readProg: 0, readKey: null, shake: 0, roll: 0, rivalFrom: 0, rivalTo: 0,
-  firedPeaks: new Set(), runover: false, titleT: 0, tut: null, bt: 0, frameOff: { x: 0, y: 0 }, motionOff: { x: 0, y: 0 }, lensWasUp: false, flick: { x: 0, y: 0 }, flickS: [], settleOff: { x: 0, y: 0 }, swayT: 0,
+  firedPeaks: new Set(), runover: false, titleT: 0, tut: null, bt: 0, frameOff: { x: 0, y: 0 }, flick: { x: 0, y: 0 }, flickS: [], settleOff: { x: 0, y: 0 }, swayT: 0,
 };
 const setSpeed = (v) => { store.speed = Math.min(1, Math.max(0.4, v)); save(); };
-
-// ---------- motion aim: the phone's tilt nudges the framing (only where the page gets the motion sensor: not inside Claude's viewer) ----------
-const motion = new MotionAim(); motion.sens = store.motionSens;
-const CAN_MOTION = Q.has('motion') || (typeof DeviceOrientationEvent !== 'undefined' && window.top === window);
-let motionListening = false;
-function listenMotion() {
-  if (motionListening) return; motionListening = true;
-  addEventListener('deviceorientation', (e) => motion.update(e, performance.now() / 1000));
-  setTimeout(() => { if (store.motion && !motion.live) UI.banner('NO MOTION SENSOR · DRAG TO AIM'); }, 2500);
-}
-function startMotion() { // from a tap: iPhones ask permission here
-  if (!CAN_MOTION || !store.motion) return;
-  const ask = typeof DeviceOrientationEvent !== 'undefined' && DeviceOrientationEvent.requestPermission;
-  if (typeof ask === 'function') ask.call(DeviceOrientationEvent).then((r) => { if (r === 'granted') listenMotion(); else UI.banner('MOTION OFF · DRAG TO AIM'); }, () => {});
-  else listenMotion();
-}
-const motionUI = CAN_MOTION ? { onPlay: startMotion, onToggle: (on) => { store.motion = on; save(); }, onSens: (v) => { store.motionSens = motion.sens = v; save(); } } : null;
 const sound = new Sound();
 const pool = new Map();
 let rival, ball, world, fx;
@@ -221,8 +203,7 @@ function placeCamera(dt) {
     let ty = Math.atan2(o.x - p.x, o.z - p.z), tp = Math.atan2(Math.max(0.6, o.y) - EYE, Math.hypot(o.x - p.x, o.z - p.z));
     if (lensUp) {
       const vf = THREE.MathUtils.degToRad(BASE_FOV / G.zoom), hf = 2 * Math.atan(Math.tan(vf / 2) * cam.aspect);
-      const fx = clamp(G.frameOff.x + G.motionOff.x, -FRAME_LIM.x, FRAME_LIM.x), fy = clamp(G.frameOff.y + G.motionOff.y, -FRAME_LIM.y, FRAME_LIM.y); // your drag plus your tilt
-      ty += fx * (hf / 2) * (VF.w / W); tp += fy * (vf / 2) * (VF.h / H);
+      ty += G.frameOff.x * (hf / 2) * (VF.w / W); tp += G.frameOff.y * (vf / 2) * (VF.h / H);
     } else tp += 0.05;
     const k = Math.min(1, (G.realDt || dt) * (lensUp ? 7 : 5));
     G.yaw = angLerp(G.yaw, ty, k); G.pitch = lerp(G.pitch, tp, k);
@@ -644,11 +625,6 @@ function significance(a) {
 }
 function handheld(realDt) {
   G.swayT += realDt;
-  // motion aim: neutral is however you hold the phone at the snap, or when you raise the lens
-  const lensUp = G.zoom >= 1.5, use = store.motion && motion.live && G.phase === 'live' && lensUp;
-  if (use && (!G.lensWasUp || G.motionNeutralAt !== G.idx)) { motion.recenter(); G.motionNeutralAt = G.idx; }
-  G.lensWasUp = lensUp && G.phase === 'live';
-  G.motionOff = use ? motion.offset() : { x: 0, y: 0 };
   if (G.dragging || (!G.flick.x && !G.flick.y)) return;
   if (G.phase !== 'live' || G.zoom < 1.5) { G.flick = { x: 0, y: 0 }; return; }
   const r = coast(G.frameOff, G.flick, realDt, FRAME_LIM);
@@ -823,7 +799,7 @@ async function boot() {
   G.phase = 'title'; G.sim = buildPlay(DRIVE[0]); G.rivalFrom = G.rivalTo = rivalSpot(0);
   update(0); setOutlines(cam, 2.6, H); renderer.compile(scene, cam);
   UI.loading(1); UI.doneLoading();
-  UI.showTitle(store, () => { G.phase = 'starting'; startDrive(true); }, () => { G.phase = 'starting'; startTutorial(); }, setSpeed, motionUI);
+  UI.showTitle(store, () => { G.phase = 'starting'; startDrive(true); }, () => { G.phase = 'starting'; startTutorial(); }, setSpeed);
   last = performance.now();
   if (!TEST) requestAnimationFrame(frame); else frame(performance.now());
   window.__ready = true;
