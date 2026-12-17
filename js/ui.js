@@ -34,26 +34,29 @@ const on = (id, fn) => { const el = $(id); if (el) el.addEventListener('click', 
 export function showTitle(store, onStart, onTutorial, onSpeed) {
   const got = RARES.filter((r) => store.rares[r]).length, bk = Object.keys(BINDER).filter((n) => store.binder[n]).length;
   const tier = tierFor(store.best || 0), first = !store.tutorialDone;
-  screen(`
-    <div class="title">SIDELINE<br>SNAP</div>
-    <div class="sub ol" style="font-size:16px;margin-bottom:10px">SUPER BOWL XLII · THE FINAL DRIVE</div>
+  screen(`<div class="cols">
+    <div class="col">
+    <div class="title" style="margin-top:6px">SIDELINE<br>SNAP</div>
+    <div class="sub ol" style="font-size:15px">SUPER BOWL XLII · THE FINAL DRIVE</div>
     <div class="grow"></div>
-    ${cut(`<div style="padding:12px 14px">
+    ${btn('startBtn', 'PLAY ▶')}
+    <div style="height:8px"></div>
+    ${btn('tutBtn', first ? 'PRACTICE SNAP FIRST' : 'PRACTICE', 'alt')}
+    </div>
+    <div class="col" style="flex:1.15">
+    ${cut(`<div class="scroll" style="padding:10px 12px;height:100%">
       <div class="k" style="font-size:13px;display:flex;justify-content:space-between"><span>NYG 10 · NE 14</span><span>Q4 · 2:39</span></div>
       <div class="p" style="margin:8px 0 8px">You’re on the Giants’ near sideline with a 400mm lens. Twelve snaps. File your three best.</div>
       <details class="how"><summary class="k" style="font-size:12px;cursor:pointer">HOW IT WORKS</summary>
         <div class="note"><b>Before each snap:</b> the clock waits while you spend 4 energy on intel or help. Tap READY to start it.</div>
         <div class="note"><b>Then:</b> zoom in on players to read their tells, and drag to jog to your spot.</div>
-        <div class="note"><b>After the snap:</b> drag to aim, tap to shoot. Your editor grades every frame.</div>
+        <div class="note"><b>After the snap:</b> your spot locks and the camera follows and zooms. Drag to frame, tap to shoot. Your editor grades every frame.</div>
         <div class="note"><b>Your rival</b> is on the same sideline. Watch where she stands, then compare shots.</div>
       </details>
       ${speedRow(store.speed)}
       <div class="k" style="font-size:12px;margin-top:6px;display:flex;justify-content:space-between"><span>CREDENTIAL: ${tier[0]}</span><span>RARE ${got}/6 · BINDER ${bk}/8</span></div>
-    </div>`)}
-    <div style="height:10px"></div>
-    ${btn('startBtn', 'PLAY ▶')}
-    <div style="height:8px"></div>
-    ${btn('tutBtn', first ? 'PRACTICE SNAP FIRST' : 'PRACTICE', 'alt')}`, 'dim', 'flex-start');
+    </div>`, '', 'max-height:100%;min-height:0;margin-top:auto')}
+    </div></div>`, 'dim', 'flex-start');
   bindSpeed(onSpeed);
   on('startBtn', () => { hideScreen(); onStart(); });
   on('tutBtn', () => { hideScreen(); onTutorial(); });
@@ -89,7 +92,7 @@ export function nowCue(now, locked) {
 
 // ---------- tutorial coach ----------
 export function coach(step, total, title, text, onSkip) {
-  const el = $('coach'); placeBelowReads();
+  const el = $('coach');
   document.querySelectorAll('.pulse').forEach((n) => n.classList.remove('pulse'));
   if (!title) { el.classList.add('hidden'); return; }
   el.classList.remove('hidden');
@@ -98,6 +101,7 @@ export function coach(step, total, title, text, onSkip) {
       <button class="btn alt" id="skipTut" style="min-height:44px;margin:-8px -6px 0 0"><span style="min-height:38px;padding:0 10px;font-size:12px">SKIP</span></button></div>
     <div class="k" style="font-size:14px;margin-top:2px">${esc(title)}</div>
     <div class="p" style="font-size:12px;line-height:1.25">${esc(text)}</div></div>`;
+  placeBelowReads(); // now that it has its text, so its height counts
   on('skipTut', onSkip);
 }
 export function pulse(id) { const e = $(id); if (e) e.classList.add('pulse'); }
@@ -122,6 +126,7 @@ export function tip(text) {
   const el = $('tip'); clearTimeout(tipT);
   if (!text) { el.classList.add('hidden'); return; }
   el.innerHTML = `<div class="fill"><b class="k">EDITOR</b> ${esc(text)}</div>`; el.classList.remove('hidden');
+  placeBelowReads();
   tipT = setTimeout(() => el.classList.add('hidden'), 7000);
 }
 // live checks in the viewfinder: 2 = good, 1 = close, 0 = no, null = hidden
@@ -224,21 +229,25 @@ export function showSheet(res, idx, total, onNext, score, opts = {}) {
     || `<div class="p" style="padding:8px 0">No frames on this snap.</div>`;
   const notes = best ? [best.g.notes.find((n) => n.v > 0), best.g.notes.find((n) => n.v < 0)].filter(Boolean) : [];
   const winner = best && best.g.score >= res.rival.g.score;
-  screen(cut(`<div style="padding:12px 12px 10px">
+  screen(cut(`<div class="cols" style="padding:10px 12px">
+    <div class="col" style="flex:1.25">
       <div class="k" style="font-size:12px;display:flex;justify-content:space-between"><span>${opts.tutorial ? 'PRACTICE SNAP' : `SNAP ${idx + 1}/${total}`} · ${ORD[p.down]} & ${p.dist} · ${spotText(p.yl)}</span><span>Q4 ${p.clock}</span></div>
-      <div class="p" style="margin:6px 0 8px;font-size:13px">${esc(shortDesc(p.desc))}</div>
+      <div class="p" style="margin:4px 0 6px;font-size:12.5px">${esc(shortDesc(p.desc))}</div>
       <div style="display:flex;gap:4px;flex-wrap:nowrap;align-items:flex-end">${thumbs}</div>
-      <div style="display:flex;gap:10px;margin-top:10px;align-items:center">
-        <div class="thumb" style="width:76px;flex:none;background:var(--red)"><img src="${res.rival.img}" data-save="Sideline Snap - Rival - Snap ${p.id} - ${res.rival.g.score}.jpg" data-cap="RIVAL · SNAP ${p.id} · ${res.rival.g.score} PTS"><div class="who">RIVAL</div><div class="g" style="font-size:12px">${res.rival.g.score}</div></div>
+      <div style="display:flex;gap:10px;margin-top:8px;align-items:center">
+        <div class="thumb" style="width:96px;flex:none;background:var(--red)"><img src="${res.rival.img}" data-save="Sideline Snap - Rival - Snap ${p.id} - ${res.rival.g.score}.jpg" data-cap="RIVAL · SNAP ${p.id} · ${res.rival.g.score} PTS"><div class="who">RIVAL</div><div class="g" style="font-size:12px">${res.rival.g.score}</div></div>
         <div style="flex:1">
           <div class="k" style="font-size:15px;color:${winner ? 'var(--turf2)' : 'var(--red)'}">${best ? (winner ? 'YOU BEAT HER: ' : 'SHE WINS: ') + best.g.score + ' – ' + res.rival.g.score : 'SHE WINS THIS ONE'}</div>
-          ${notes.map((n) => `<div class="note ${n.v > 0 ? 'good' : 'bad'}">${esc(n.s)}</div>`).join('')}
         </div>
       </div>
-      ${opts.tutorial ? `<div class="p" style="font-size:12.5px;margin-top:8px;padding:7px 9px;background:var(--gold);border:2.5px solid var(--ink)"><b>That’s the loop.</b> Every frame gets a 0–100 grade and a note on why. The red one is your rival’s shot of the same play. After 12 snaps you file your best three.</div>` : ''}
+    </div>
+    <div class="col">
+      <div class="scroll" style="flex:1">${notes.map((n) => `<div class="note ${n.v > 0 ? 'good' : 'bad'}">${esc(n.s)}</div>`).join('')}
+      ${opts.tutorial ? `<div class="p" style="font-size:12px;margin-top:6px;padding:6px 8px;background:var(--gold);border:2.5px solid var(--ink)"><b>That’s the loop.</b> Every frame gets a 0–100 grade and a note on why. The red one is your rival’s shot of the same play. After 12 snaps you file your best three.</div>` : ''}
+      </div>
       ${speedRow(opts.speed)}
       ${btn('nextBtn', opts.tutorial ? 'START THE REAL DRIVE ▶' : idx + 1 < total ? 'NEXT SNAP ▶' : 'FILE YOUR SHOTS ▶')}
-    </div>`), 'dim', 'flex-end');
+    </div></div>`, '', 'max-height:100%;min-height:0'), 'dim', 'flex-end');
   $('nextBtn').style.width = '100%';
   bindSpeed(opts.onSpeed || (() => {}));
   on('nextBtn', () => { lastSheet = null; onNext(); });
@@ -252,12 +261,12 @@ export function showFile(results, cb) {
   const sel = new Set(list.slice().sort((a, b) => b.r.best.g.score - a.r.best.g.score).slice(0, 0).map((o) => o.i));
   const draw = () => {
     screen(`
-      <div class="title" style="font-size:32px;margin:6px 0 8px">FILE 3 SHOTS</div>
-      <div class="sub ol" style="margin-bottom:10px">YOUR BEST FRAME FROM EACH SNAP · ${sel.size}/${need} PICKED</div>
-      <div class="grid3 grow" style="align-content:start">${list.map(({ r, i }) => `<div class="thumb ${sel.has(i) ? 'sel' : ''}" data-i="${i}"><img src="${r.best.img}"><div class="who">SNAP ${i + 1}</div>${r.best.g.rares && r.best.g.rares.length ? `<div class="rr">${RARE_LABELS[r.best.g.rares[0]]}</div>` : ''}<div class="g">${r.best.g.score}</div></div>`).join('') || '<div class="p ol">No frames this drive. Replay and shoot.</div>'}</div>
-      <div style="height:10px"></div>
-      ${btn('fileBtn', sel.size === need ? 'SEND TO THE EDITOR ▶' : `PICK ${need - sel.size} MORE`, sel.size === need ? '' : 'alt')}`, 'dim');
-    $('fileBtn').style.width = '100%';
+      <div class="row" style="margin-bottom:8px"><div style="flex:1;min-width:0"><div class="title" style="font-size:28px;margin:10px 0 4px">FILE 3 SHOTS</div>
+        <div class="sub ol" style="font-size:13px">YOUR BEST FRAME FROM EACH SNAP · ${sel.size}/${need} PICKED</div></div>
+        ${btn('fileBtn', sel.size === need ? 'SEND TO THE EDITOR ▶' : `PICK ${need - sel.size} MORE`, sel.size === need ? '' : 'alt')}</div>
+      <div class="grid6 grow scroll" style="align-content:start">${list.map(({ r, i }) => `<div class="thumb ${sel.has(i) ? 'sel' : ''}" data-i="${i}"><img src="${r.best.img}"><div class="who">SNAP ${i + 1}</div>${r.best.g.rares && r.best.g.rares.length ? `<div class="rr">${RARE_LABELS[r.best.g.rares[0]]}</div>` : ''}<div class="g">${r.best.g.score}</div></div>`).join('') || '<div class="p ol">No frames this drive. Replay and shoot.</div>'}</div>
+`, 'dim');
+    $('fileBtn').style.width = '260px';
     document.querySelectorAll('#screen .thumb').forEach((el) => el.addEventListener('click', () => {
       const i = +el.dataset.i; if (sel.has(i)) sel.delete(i); else if (sel.size < need) sel.add(i); draw();
     }));
@@ -276,19 +285,22 @@ export function showReview(pairs, done) {
     const why = compareNotes(mine.g, rival.g);
     const tips = mine.g.notes.slice(0, 2);
     screen(`
-      <div class="sub ol" style="font-size:14px">EDITOR’S DESK · SHOT ${k + 1} OF ${pairs.length} · SNAP ${play.id}</div>
-      <div style="display:flex;gap:8px;margin:10px 0">
+      <div class="sub ol" style="font-size:14px;margin-bottom:8px">EDITOR’S DESK · SHOT ${k + 1} OF ${pairs.length} · SNAP ${play.id}</div>
+      <div class="cols"><div class="col" style="flex:1.2;gap:8px">
+      <div style="display:flex;gap:8px">
         <div style="flex:1"><div class="thumb ${win ? 'sel' : ''}"><img src="${mine.img}" data-save="Sideline Snap - Snap ${play.id} - ${mine.g.score}.jpg" data-cap="YOURS · SNAP ${play.id} · ${mine.g.score} PTS"><div class="who">YOURS</div><div class="g">${mine.g.score}</div></div></div>
         <div style="flex:1"><div class="thumb" style="background:var(--red)"><img src="${rival.img}" data-save="Sideline Snap - Rival - Snap ${play.id} - ${rival.g.score}.jpg" data-cap="RIVAL · SNAP ${play.id} · ${rival.g.score} PTS"><div class="who">RIVAL</div><div class="g">${rival.g.score}</div></div></div>
-      </div>
-      ${cut(`<div style="padding:12px">
+      </div></div>
+      <div class="col">
+      ${cut(`<div class="scroll" style="padding:10px 12px;height:100%">
         <div class="k" style="font-size:17px;color:${win ? 'var(--turf2)' : 'var(--red)'}">${win ? 'YOURS RUNS.' : 'HERS RUNS.'}</div>
         ${why.map((o) => `<div class="note ${o.good ? 'good' : 'bad'}">${esc(o.s)}</div>`).join('')}
         <div class="k" style="font-size:11px;margin-top:8px;opacity:.7">ON YOUR FRAME</div>
         ${tips.map((n) => `<div class="note ${n.v > 0 ? 'good' : 'bad'}">${esc(n.s)}</div>`).join('')}
-      </div>`)}
-      <div class="grow"></div>
-      ${btn('revBtn', k + 1 < pairs.length ? 'NEXT SHOT ▶' : 'SEE THE ISSUE ▶')}`, 'dim');
+      </div>`, '', 'flex:1;min-height:0')}
+      <div style="height:8px"></div>
+      ${btn('revBtn', k + 1 < pairs.length ? 'NEXT SHOT ▶' : 'SEE THE ISSUE ▶')}
+      </div></div>`, 'dim');
     $('revBtn').style.width = '100%';
     on('revBtn', () => { k++; if (k < pairs.length) draw(); else done(); });
   };
@@ -306,8 +318,8 @@ export function showMag(data, onReplay, onBinder) {
   const head = (r) => (r.best.g.rares && r.best.g.rares.length ? HEAD[r.best.g.rares[0]] : PLAYHEAD[r.play.id]);
   const tier = tierFor(store.best || 0), nx = nextTier(store.best || 0);
   screen(`
-    <div class="mag grow" style="display:flex;flex-direction:column">
-      <div style="position:relative;flex:1;min-height:0;background:var(--ink)">
+    <div class="cols">
+      <div id="magCover" class="mag" style="position:relative;height:100%;aspect-ratio:4/5;flex:none;max-width:52%;background:var(--ink)">
         <img src="${cover.best.img}" data-save="Sideline Snap - Snap ${cover.play.id} - ${cover.best.g.score}.jpg" data-cap="SNAP ${cover.play.id} · ${cover.best.g.score} PTS" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:${coverPos(cover.best.g.cx)}% 50%">
         <div style="position:absolute;left:10px;top:6px;right:10px;display:flex;justify-content:space-between;align-items:flex-start">
           <div class="mast">THE<br>SPIRAL</div><div class="k" style="font-size:10px;background:var(--paper);border:2px solid var(--ink);padding:3px 5px;margin-top:6px">FEB 4, 2008<br>SUPER BOWL EXTRA</div>
@@ -315,17 +327,17 @@ export function showMag(data, onReplay, onBinder) {
         <div style="position:absolute;left:10px;right:10px;bottom:10px"><div class="hl">${esc(head(cover))}</div>
           <div class="k" style="font-size:10px;color:var(--paper);margin-top:4px;-webkit-text-stroke:3px var(--ink);paint-order:stroke fill">PHOTOGRAPH BY YOU · SNAP ${cover.play.id}</div></div>
       </div>
-      <div style="display:flex;gap:6px;padding:6px;border-top:3px solid var(--ink)">
+      <div class="col" style="gap:8px">
+      <div style="display:flex;flex-direction:column;gap:6px;padding:6px;border:3px solid var(--ink);background:var(--paper)">
         ${rest.map((r) => `<div style="flex:1;display:flex;gap:6px;align-items:center"><div class="thumb" style="width:52px;flex:none"><img src="${r.best.img}" data-save="Sideline Snap - Snap ${r.play.id} - ${r.best.g.score}.jpg" data-cap="SNAP ${r.play.id} · ${r.best.g.score} PTS"></div><div class="k" style="font-size:10.5px;line-height:1.15">${esc(head(r))}<br><span style="opacity:.6">${r.best.g.score} PTS</span></div></div>`).join('')}
       </div>
-    </div>
-    <div style="height:8px"></div>
-    ${cut(`<div style="padding:9px 12px">
+    <div id="magScore">${cut(`<div style="padding:9px 12px">
       <div class="k" style="display:flex;justify-content:space-between;font-size:15px"><span>YOU ${total}</span><span style="color:var(--red)">RIVAL ${rivalTotal}</span></div>
       <div class="k" style="font-size:11px;margin-top:4px">CREDENTIAL: ${tier[0]}${nx ? ` · ${nx[0]} AT ${nx[1]}` : ' · TOP TIER'}${total > prevBest && prevBest ? ' · NEW BEST' : ''}</div>
-    </div>`)}
-    <div style="height:8px"></div>
-    <div style="display:flex;gap:8px">${btn('binBtn', 'BINDER', 'alt')}${saver ? btn('coverBtn', 'SAVE COVER', 'alt') : ''}${btn('againBtn', saver ? 'REPLAY' : 'REPLAY THE DRIVE')}</div>`, 'dim');
+    </div>`)}</div>
+    <div class="grow"></div>
+    <div style="display:flex;gap:8px">${btn('binBtn', 'BINDER', 'alt')}${saver ? btn('coverBtn', 'SAVE COVER', 'alt') : ''}${btn('againBtn', saver ? 'REPLAY' : 'REPLAY THE DRIVE')}</div>
+    </div></div>`, 'dim');
   on('coverBtn', async () => { const url = await coverImage(cover.best.img, head(cover), cover.play.id, cover.best.g.cx); report(await saver(url, `Sideline Snap - The Spiral cover - Snap ${cover.play.id}.jpg`)); });
   $('againBtn').style.flex = '1';
   on('againBtn', () => { hideScreen(); onReplay(); });
@@ -341,12 +353,13 @@ export function showBinder(store, onClose) {
       <div class="p" style="font-size:12.5px">${got ? esc(b.tell) : `Shoot #${n} well (60+) to learn his tell.`}</div></div></div>`;
   }).join('');
   const rares = RARES.map((r) => `<span class="rare ${store.rares[r] ? 'got' : 'no'}">${store.rares[r] ? RARE_LABELS[r] : '???'}</span>`).join('');
-  screen(cut(`<div style="padding:12px;display:flex;flex-direction:column;height:100%">
-    <div class="k" style="font-size:22px">SCOUTING BINDER</div>
+  screen(`<div class="cols">${cut(`<div style="padding:10px 12px;display:flex;flex-direction:column;height:100%">
+    <div class="k" style="font-size:20px">SCOUTING BINDER</div>
     <div class="p" style="font-size:12.5px;margin-bottom:4px">Tells you’ve earned show up before the snap without zooming.</div>
-    <div style="flex:1;min-height:0;overflow:hidden">${rows}</div>
-    <div class="k" style="font-size:12px;margin:8px 0 2px">RARE MOMENTS ${RARES.filter((r) => store.rares[r]).length}/6</div><div>${rares}</div>
-  </div>`, '', 'flex:1;min-height:0') + `<div style="height:10px"></div>${btn('closeBin', 'CLOSE')}`, 'dim');
+    <div class="scroll" style="flex:1">${rows}</div>
+  </div>`, '', 'flex:1.6;min-height:0;min-width:0')}
+  <div class="col">${cut(`<div style="padding:10px 12px"><div class="k" style="font-size:12px;margin-bottom:2px">RARE MOMENTS ${RARES.filter((r) => store.rares[r]).length}/6</div><div>${rares}</div></div>`, '', 'max-height:100%;min-height:0;overflow:auto')}
+  <div class="grow"></div>${btn('closeBin', 'CLOSE')}</div></div>`, 'dim');
   $('closeBin').style.width = '100%';
   on('closeBin', onClose);
 }
@@ -364,16 +377,21 @@ export function showScout(o, onToggle, onReady, onBinder) {
     return `<button class="scard ${owned ? 'own' : ''}" data-id="${c.id}" ${dis ? 'disabled' : ''} aria-pressed="${owned}">
       <span class="sh"><span class="k">${c.name}</span><span class="pips">${pips}</span></span><span class="sb">${esc(reveal)}</span></button>`;
   };
-  screen(`<div id="scout" class="cut" style="--c:14px"><div class="fill" style="padding:10px 11px 11px">
-      <div class="k" style="font-size:12px;display:flex;justify-content:space-between;align-items:center">
+  screen(`<div id="scout" class="cut" style="--c:14px;max-height:100%;min-height:0"><div class="fill cols" style="padding:10px 11px 11px">
+      <div class="col" style="flex:0.8">
+      <div class="k" style="font-size:12px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:4px">
         <span>SCOUTING · ${free ? 'PRACTICE' : `SNAP ${idx + 1}/${total}`} · ${['', '1ST', '2ND', '3RD', '4TH'][p.down]} & ${p.dist}</span>
         <span class="batt" aria-label="Energy ${free ? 'free' : L.left + ' of ' + pool}">${bars}${free ? '<em>FREE</em>' : ''}</span></div>
       ${tip ? `<div class="p" style="font-size:12.5px;margin:7px 0 2px;padding:5px 8px;background:var(--gold);border:2.5px solid var(--ink)"><b class="k">EDITOR</b> ${esc(tip)}</div>` : ''}
-      <div class="k" style="font-size:10.5px;margin:7px 0 4px;opacity:.65">INTEL</div>
+      <div class="grow"></div>
+      <div style="display:flex;gap:8px;margin-top:8px">${btn('scoutBinder', 'BINDER', 'alt')}${btn('readyBtn', 'READY ▶')}</div>
+      </div>
+      <div class="col scroll" style="flex:1.4">
+      <div class="k" style="font-size:10.5px;margin:0 0 4px;opacity:.65">INTEL</div>
       <div class="sgrid">${CARDS.filter((c) => c.kind === 'intel').map(card).join('')}</div>
       <div class="k" style="font-size:10.5px;margin:7px 0 4px;opacity:.65">HELP DURING THE PLAY</div>
       <div class="sgrid">${CARDS.filter((c) => c.kind === 'help').map(card).join('')}</div>
-      <div style="display:flex;gap:8px;margin-top:9px">${btn('scoutBinder', 'BINDER', 'alt')}${btn('readyBtn', 'READY ▶')}</div>
+      </div>
     </div></div>`, 'dim', 'flex-end');
   $('readyBtn').style.flex = '1';
   if (pending) { $('readyBtn').textContent = '…'; $('readyBtn').style.opacity = '.55'; } // the contact bake is still running
@@ -389,8 +407,9 @@ export function loadoutIcons(ids) {
 
 // the coach and tip panels sit just under the reads row, so they never hide a chip
 export function placeBelowReads() {
-  const b = $('reads').getBoundingClientRect().bottom;
-  for (const id of ['coach', 'tip']) $(id).style.top = Math.round(b + 6) + 'px';
+  // under the read chips, but never past the bottom row's baseline: with many chips the panel overlaps the lowest ones
+  const b = $('reads').getBoundingClientRect().bottom, floor = $('bottom').getBoundingClientRect().bottom;
+  for (const id of ['coach', 'tip']) { const el = $(id); el.style.top = Math.round(Math.max(0, Math.min(b + 6, floor - el.offsetHeight))) + 'px'; }
 }
 
 // ---------- saving photos (the artifact's downloads capability; hidden where it isn't available) ----------
@@ -405,7 +424,7 @@ function report(status) {
 export function viewPhoto(img, caption, filename) {
   let v = $('viewer');
   if (!v) { v = document.createElement('div'); v.id = 'viewer'; $('app').appendChild(v); }
-  v.innerHTML = `<div class="vin"><div class="thumb" style="aspect-ratio:3/2;width:min(100%, calc(68vh * 1.5));margin:0 auto"><img alt=""></div>
+  v.innerHTML = `<div class="vin"><div class="thumb" style="aspect-ratio:3/2;width:min(100%, calc((100vh - 130px) * 1.5));margin:0 auto"><img alt=""></div>
     <div class="k" style="color:var(--paper);text-align:center;margin:10px 0;font-size:14px"></div>
     <div style="display:flex;gap:8px">${btn('vClose', 'CLOSE', 'alt')}${saver ? btn('vSave', 'SAVE PHOTO') : ''}</div></div>`;
   v.querySelector('img').src = img; v.querySelector('.k').textContent = caption || '';

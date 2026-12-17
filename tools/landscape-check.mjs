@@ -90,7 +90,7 @@ const fmt = (o) => `${o.n}[${[o.l, o.t, o.r, o.b].map(Math.round)}]`;
     const { p, errs } = await open({ width: w, height: h, isMobile: true, hasTouch: true });
     await p.evaluate(() => __game.tutorial()); await p.waitForFunction(() => __game.G.phase === 'scout', { timeout: 30000 });
     await p.evaluate(() => { __game.buy('booth'); }); await p.waitForFunction(() => { __game.ready(); return __game.G.phase === 'pre'; }, { timeout: 30000, polling: 200 });
-    await p.evaluate(() => __game.step(1 / 30, 3));
+    await p.evaluate(() => __game.step(1 / 30, 3)); await new Promise((r) => setTimeout(r, 600)); // pop animations settle
     const c = await box(p, '#coach'), vf = await vfBox(p);
     if (!c.length) await fail(`(i) ${w}x${h} coach not showing`);
     if (hit(c[0], vf)) await fail(`(i) ${w}x${h} coach ${fmt(c[0])} covers the viewfinder ${fmt(vf)}`);
