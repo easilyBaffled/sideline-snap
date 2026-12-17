@@ -12,6 +12,7 @@ import { newLoadout, toggle, has } from './energy.js';
 import { tendencyFor } from '../data/tendencies.js';
 import { contactSpec } from './contactspec.js';
 import { bakeContact, sampleBake, bakeState, bakeBall } from './contact.js';
+import { dragVelocity, coast, sway, Settle } from './handheld.js';
 
 const Q = new URLSearchParams(location.search);
 const TEST = Q.has('test');
@@ -20,6 +21,9 @@ const $ = (id) => document.getElementById(id);
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const lerp = (a, b, k) => a + (b - a) * k;
 const angLerp = (a, b, k) => a + Math.atan2(Math.sin(b - a), Math.cos(b - a)) * k;
+const reducedMotion = () => !!(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches);
+const FRAME_LIM = { x: 0.6, y: 0.55 }; // how far a drag can push the framing, in viewfinder half-sizes
+const settle = new Settle(); // the lens's clunk when the reticle locks on someone new
 
 // ---------- renderer & layout ----------
 const canvas = $('gl');
@@ -59,7 +63,7 @@ const save = () => { try { localStorage.setItem(STORE_KEY, JSON.stringify(store)
 const G = {
   phase: 'loading', idx: 0, sim: null, t: 0, pre: 7, s: 0, sTarget: 0, zoom: 1, yaw: Math.PI, pitch: 0, manual: false,
   frames: [], results: [], reads: new Map(), readProg: 0, readKey: null, shake: 0, roll: 0, rivalFrom: 0, rivalTo: 0,
-  firedPeaks: new Set(), runover: false, titleT: 0, tut: null, bt: 0, frameOff: { x: 0, y: 0 },
+  firedPeaks: new Set(), runover: false, titleT: 0, tut: null, bt: 0, frameOff: { x: 0, y: 0 }, flick: { x: 0, y: 0 }, flickS: [], settleOff: { x: 0, y: 0 }, swayT: 0,
 };
 const setSpeed = (v) => { store.speed = Math.min(1, Math.max(0.4, v)); save(); };
 const sound = new Sound();
@@ -207,7 +211,13 @@ function placeCamera(dt) {
   if (G.phase === 'live' && has(G.loadout, 'zoom')) aimAssist(G.realDt || dt, p); // the card zooms from any lens height
   G.pitch = clamp(G.pitch, -0.6, 0.6);
   cam.fov = BASE_FOV / G.zoom; cam.updateProjectionMatrix();
-  _v.set(Math.sin(G.yaw) * Math.cos(G.pitch), Math.sin(G.pitch), Math.cos(G.yaw) * Math.cos(G.pitch)).add(cam.position);
+  // handheld: the long lens breathes, and settles after a new lock. These bend where the lens looks this frame, not the aim.
+  let yaw = G.yaw, pitch = G.pitch;
+  if (lensUp && ['pre', 'live'].includes(G.phase)) {
+    const vf = THREE.MathUtils.degToRad(cam.fov), hf = 2 * Math.atan(Math.tan(vf / 2) * cam.aspect), sw = sway(G.swayT, G.zoom, vf, reducedMotion());
+    yaw += sw.yaw + G.settleOff.x * (hf / 2) * (VF.w / W); pitch += sw.pitch + G.settleOff.y * (vf / 2) * (VF.h / H);
+  }
+  _v.set(Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch)).add(cam.position);
   cam.up.set(0, 1, 0); cam.lookAt(_v);
   G.roll = lerp(G.roll, 0, Math.min(1, dt * 2.5)); if (Math.abs(G.roll) > 0.001) cam.rotateZ(G.roll);
   cam.updateMatrixWorld();
@@ -548,6 +558,7 @@ function update(dt) {
   }
   if (!['scout', 'pre', 'live', 'sheet'].includes(G.phase) || G.paused) return;
   G.realDt = dt;
+  handheld(dt);
   bulletTime(dt);
   dt *= store.speed * (1 - 0.74 * G.bt); // game speed slider x bullet time: clock, players, ball and your jog
   if (G.tut) tutorialTick();
@@ -612,7 +623,15 @@ function significance(a) {
   const st = states[a.id]; if (G.ball && st && Math.hypot(G.ball.x - st.x, G.ball.z - st.z) < 2.2) sig += 0.35; // near the ball
   return sig;
 }
+function handheld(realDt) {
+  G.swayT += realDt;
+  if (G.dragging || (!G.flick.x && !G.flick.y)) return;
+  if (G.phase !== 'live' || G.zoom < 1.5) { G.flick = { x: 0, y: 0 }; return; }
+  const r = coast(G.frameOff, G.flick, realDt, FRAME_LIM);
+  G.frameOff = r.off; G.flick = Math.hypot(r.v.x, r.v.y) < 0.01 ? { x: 0, y: 0 } : r.v;
+}
 function updateReticle(dt) {
+  const prevLock = G.lock;
   if (!['pre', 'live'].includes(G.phase)) { G.lock = null; return; }
   const cx = W / 2, cy = H / 2, scores = new Map(); let best = null, bs = 0;
   for (const a of G.sim.actors) {
@@ -634,6 +653,11 @@ function updateReticle(dt) {
   const k = Math.min(1, dt * 14);
   G.ret.x = lerp(G.ret.x, tx, k); G.ret.y = lerp(G.ret.y, ty, k);
   UI.reticle(G.ret.x - VF.x, G.ret.y - VF.y, !!G.lock);
+  if (G.lock && G.lock !== prevLock && G.zoom >= 1.5) { // a new lock with the lens up: clunk
+    UI.clunk(); sound.burst(0.02, 5200, 'highpass', 0.35);
+    if (!reducedMotion()) settle.kick(tx - cx, -(ty - cy), 0.025);
+  }
+  G.settleOff = settle.step(dt);
 }
 
 function readTells(dt) {
@@ -708,6 +732,7 @@ canvas.addEventListener('pointerdown', (e) => {
   canvas.setPointerCapture(e.pointerId); ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
   if (ptrs.size === 2) { const [a, b] = [...ptrs.values()]; pinch0 = { d: Math.hypot(a.x - b.x, a.y - b.y), z: G.zoom }; down = null; }
   else down = { x: e.clientX, y: e.clientY, t: performance.now(), moved: false };
+  G.flick = { x: 0, y: 0 }; G.flickS = []; // a touch catches a coasting lens
 });
 canvas.addEventListener('pointermove', (e) => {
   const p = ptrs.get(e.pointerId); if (!p) return;
@@ -717,14 +742,18 @@ canvas.addEventListener('pointermove', (e) => {
   if (Math.hypot(e.clientX - down.x, e.clientY - down.y) > 9) down.moved = true;
   if (!down.moved || !['pre', 'live'].includes(G.phase)) return;
   if (G.zoom >= 1.5 && G.phase === 'live') {
-    G.frameOff.x = clamp(G.frameOff.x + dx / (VF.w / 2), -0.6, 0.6); G.frameOff.y = clamp(G.frameOff.y + dy / (VF.h / 2), -0.55, 0.55); G.dragging = true;
+    G.frameOff.x = clamp(G.frameOff.x + dx / (VF.w / 2), -FRAME_LIM.x, FRAME_LIM.x); G.frameOff.y = clamp(G.frameOff.y + dy / (VF.h / 2), -FRAME_LIM.y, FRAME_LIM.y); G.dragging = true;
+    G.flickS.push({ t: performance.now() / 1000, x: G.frameOff.x, y: G.frameOff.y }); if (G.flickS.length > 12) G.flickS.shift();
   } else if (G.zoom >= 1.5) { const rpp = THREE.MathUtils.degToRad(cam.fov) / H; G.yaw += dx * rpp; G.pitch += dy * rpp; G.dragging = true; }
   else G.sTarget = clamp(G.sTarget + dx * 0.22, 0, TRACK.len);
 });
 const endPtr = (e) => {
   ptrs.delete(e.pointerId); if (ptrs.size < 2) pinch0 = null;
   if (down && !down.moved && performance.now() - down.t < 350 && e.type === 'pointerup') capture();
-  if (ptrs.size === 0) { down = null; G.dragging = false; }
+  if (ptrs.size === 0) {
+    if (G.flickS.length) G.flick = dragVelocity(G.flickS, performance.now() / 1000); // let go mid-swing: the lens keeps going a moment
+    G.flickS = []; down = null; G.dragging = false;
+  }
 };
 canvas.addEventListener('pointerup', endPtr); canvas.addEventListener('pointercancel', endPtr);
 const zoomEl = $('zoom');

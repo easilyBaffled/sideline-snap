@@ -98,6 +98,7 @@ html,body{margin:0;height:100%;overflow:hidden;background:var(--ink);font-family
 #bt .rays{position:absolute;inset:0;background:repeating-conic-gradient(from 0deg at 50% 50%,rgba(27,26,46,.55) 0deg 1.2deg,transparent 1.2deg 9deg);
   -webkit-mask:radial-gradient(ellipse 62% 54% at 50% 50%,transparent 72%,#000 100%);mask:radial-gradient(ellipse 62% 54% at 50% 50%,transparent 72%,#000 100%)}
 #af{transition:transform .08s}
+#af.clunk{animation:clunk .16s ease-out} @keyframes clunk{from{transform:scale(1.22)}to{transform:scale(1)}}
 #af.now{transform:scale(1.25)} #af.now path:last-of-type{stroke:#ffd23f}
 #af.lock::after{content:'';position:absolute;left:50%;top:50%;width:8px;height:8px;margin:-4px;background:#ffd23f;border:2px solid #1b1a2e;transform:rotate(45deg)}
 .speed .ast{min-height:44px;flex:none} .speed .ast>span{min-height:38px}

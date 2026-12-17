@@ -75,6 +75,11 @@ export function bindSpeed(onSpeed, onAssist) {
 export function reticle(x, y, locked) {
   const af = $('af'); af.style.left = x.toFixed(1) + 'px'; af.style.top = y.toFixed(1) + 'px';
 }
+let clunkT = 0;
+export function clunk() { // the focus brackets punch in when they find someone new
+  const af = $('af'); af.classList.remove('clunk'); void af.offsetWidth; af.classList.add('clunk');
+  clearTimeout(clunkT); clunkT = setTimeout(() => af.classList.remove('clunk'), 180);
+}
 export function nowCue(now, locked) {
   const af = $('af'); af.classList.toggle('now', now); af.classList.toggle('lock', locked);
 }
