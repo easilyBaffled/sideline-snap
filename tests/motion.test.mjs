@@ -28,28 +28,28 @@ test('the jitter filter calms a shaky hand but follows a real move', () => {
   assert.ok(f.filter(0.2, t + 1 / 60) > 0.18, 'lags a real 0.2 rad move');
 });
 
-test('motion aim maps turning to framing: about 12 degrees for a full push, finer with lower sensitivity, re-centered on demand', () => {
+test('motion aim reports how far you have turned since the neutral: one for one at sensitivity 1, re-centered on demand', () => {
   const m = new MotionAim(); let t = 0;
-  const feed = (alpha, beta, n = 40) => { let o; for (let i = 0; i < n; i++) { t += 1 / 60; o = m.update({ alpha, beta, gamma: 0 }, t); } return o; };
+  const feed = (alpha, beta, n = 40) => { let o; for (let i = 0; i < n; i++) { t += 1 / 60; m.update({ alpha, beta, gamma: 0 }, t); } return m.angles(); };
   feed(30, 90); m.recenter();
   let o = feed(24, 90); // 6 degrees to the right
-  assert.ok(near(o.x, 0.3, 0.02) && near(o.y, 0, 0.01), JSON.stringify(o));
-  o = feed(30 - 20, 90); assert.equal(o.x, 0.6, 'clamped at the framing limit');
-  o = feed(30, 96); assert.ok(near(o.y, 0.275, 0.02) && near(o.x, 0, 0.01), 'tipping up raises the framing ' + JSON.stringify(o));
-  m.recenter(); o = feed(30, 96, 2); assert.ok(Math.abs(o.x) < 0.01 && Math.abs(o.y) < 0.01, 'recenter makes the current hold neutral');
-  m.sens = 0.5; m.recenter(); o = feed(24, 96); assert.ok(near(o.x, 0.15, 0.02), 'half sensitivity, half the push ' + o.x);
+  assert.ok(near(o.yaw, (6 - 0.4) * D, 0.2 * D) && near(o.pitch, 0, 0.1 * D), 'turn right ' + JSON.stringify(o));
+  o = feed(30, 96); assert.ok(near(o.pitch, (6 - 0.4) * D, 0.2 * D) && near(o.yaw, 0, 0.1 * D), 'tip up ' + JSON.stringify(o));
+  o = feed(-10, 90); assert.ok(near(o.yaw, (40 - 0.4) * D, 0.3 * D), 'no limit on how far you turn ' + o.yaw / D);
+  m.recenter(); o = feed(-10, 90, 2); assert.ok(Math.abs(o.yaw) < 1e-9 && Math.abs(o.pitch) < 1e-9, 'recenter makes the current hold neutral');
+  m.sens = 1.5; o = feed(-16, 90); assert.ok(near(o.yaw, 1.5 * (6 - 0.4) * D, 0.3 * D), 'sensitivity scales the turn ' + o.yaw / D);
 });
 
 test('a tiny wobble inside the dead zone does not move the framing', () => {
   const m = new MotionAim(); let t = 0, o;
   for (let i = 0; i < 30; i++) { t += 1 / 60; m.update({ alpha: 0, beta: 90, gamma: 0 }, t); }
   m.recenter();
-  for (let i = 0; i < 60; i++) { t += 1 / 60; o = m.update({ alpha: 0.2 * Math.sin(i), beta: 90 + 0.2 * Math.cos(i), gamma: 0 }, t); }
-  assert.ok(Math.abs(o.x) < 1e-9 && Math.abs(o.y) < 1e-9, JSON.stringify(o));
+  for (let i = 0; i < 60; i++) { t += 1 / 60; m.update({ alpha: 0.2 * Math.sin(i), beta: 90 + 0.2 * Math.cos(i), gamma: 0 }, t); }
+  o = m.angles(); assert.ok(Math.abs(o.yaw) < 1e-9 && Math.abs(o.pitch) < 1e-9, JSON.stringify(o));
 });
 
 test('no sensor data means no motion: missing angles are ignored', () => {
   const m = new MotionAim();
-  assert.deepEqual(m.update({ alpha: null, beta: null, gamma: null }, 1), { x: 0, y: 0 });
+  m.update({ alpha: null, beta: null, gamma: null }, 1); assert.deepEqual(m.angles(), { yaw: 0, pitch: 0 });
   assert.equal(m.live, false);
 });

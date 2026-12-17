@@ -1,5 +1,4 @@
-// Motion aim: the phone's tilt nudges the framing, on top of the follow-cam. Pure: no DOM, no three.js.
-// Angles in radians; framing in viewfinder half-sizes, the same units as G.frameOff.
+// Motion aim: after the snap, the phone is the camera. Pure: no DOM, no three.js. Angles in radians.
 const D = Math.PI / 180;
 
 // deviceorientation (degrees: alpha about the vertical, beta tipping forward, gamma rolling) -> where the back camera points.
@@ -26,27 +25,25 @@ export class OneEuro {
   }
 }
 
-const RANGE = 12 * D;   // turning this far (at sensitivity 1) pushes the framing all the way
-const DEAD = 0.4 * D;   // a still hand's wobble
-const LIM = { x: 0.6, y: 0.55 };
-const shape = (d, range, lim) => { const m = Math.max(0, Math.abs(d) - DEAD) / (range - DEAD); return Math.sign(d) * Math.min(lim, m * lim); };
+const DEAD = 0.4 * D;   // a still hand's wobble: turns smaller than this are ignored (the aim trails by this much)
+const soft = (d) => Math.sign(d) * Math.max(0, Math.abs(d) - DEAD);
+// After the snap the phone owns the aim: the game reads how far you've turned since the neutral and points the lens that far.
 export class MotionAim {
   constructor() { this.sens = 1; this.fy = new OneEuro(); this.fp = new OneEuro(); this.live = false; this.ref = null; this.yaw = 0; this.pitch = 0; this.lastRaw = null; }
-  // feed one deviceorientation reading; returns the framing offset it asks for
+  // feed one deviceorientation reading
   update(e, t) {
-    if (e.alpha == null || e.beta == null || e.gamma == null) return this.offset();
+    if (e.alpha == null || e.beta == null || e.gamma == null) return;
     const a = orientToAim(e);
     // unwrap yaw so turning past north is smooth
     const raw = this.lastRaw === null ? a.yaw : this.lastRaw + Math.atan2(Math.sin(a.yaw - this.lastRaw), Math.cos(a.yaw - this.lastRaw));
     this.lastRaw = raw; this.live = true;
     this.yaw = this.fy.filter(raw, t); this.pitch = this.fp.filter(a.pitch, t);
     if (!this.ref) this.recenter();
-    return this.offset();
   }
   recenter() { if (this.live) this.ref = { yaw: this.yaw, pitch: this.pitch }; }
-  offset() {
-    if (!this.live || !this.ref) return { x: 0, y: 0 };
-    const r = RANGE / this.sens;
-    return { x: shape(this.yaw - this.ref.yaw, r, LIM.x), y: shape(this.pitch - this.ref.pitch, r, LIM.y) };
+  // how far you've turned since the neutral: yaw positive to the right, pitch positive up, scaled by sensitivity, no limit
+  angles() {
+    if (!this.live || !this.ref) return { yaw: 0, pitch: 0 };
+    return { yaw: this.sens * soft(this.yaw - this.ref.yaw), pitch: this.sens * soft(this.pitch - this.ref.pitch) };
   }
 }
