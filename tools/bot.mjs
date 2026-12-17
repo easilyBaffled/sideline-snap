@@ -1,7 +1,7 @@
 // Bot: plays the whole drive standing at the rival's spot, shooting the main peak. Screens to /tmp/bot_*.png
 import puppeteer from 'puppeteer-core';
 const b = await puppeteer.launch({executablePath:'/usr/bin/google-chrome', headless:'new', args:['--no-sandbox','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
-const p = await b.newPage(); await p.setViewport({width:375,height:812,isMobile:true,hasTouch:true});
+const p = await b.newPage(); await p.setViewport({width: 844, height: 390,isMobile:true,hasTouch:true});
 const logs=[]; p.on('console',m=>{ if(!/GPU stall|404/.test(m.text())) logs.push(m.type()+': '+m.text())}); p.on('pageerror',e=>logs.push('PAGEERROR: '+e.message));
 await p.goto('http://localhost:8765/index.html?test=1'); await p.waitForFunction('window.__ready',{timeout:90000}); await p.evaluate(()=>{ __game.store.speed = 1; });
 await p.click('#startBtn');

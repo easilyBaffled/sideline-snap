@@ -6,7 +6,7 @@ const fail = async (m) => { console.log('FAIL', m); await b.close(); process.exi
 const ok = (m) => console.log('ok', m);
 
 async function open() {
-  const p = await b.newPage(); await p.setViewport({ width: 375, height: 812, isMobile: true, hasTouch: true });
+  const p = await b.newPage(); await p.setViewport({ width: 844, height: 390, isMobile: true, hasTouch: true });
   const errs = []; p.on('pageerror', (e) => errs.push(e.message));
   await p.goto('http://localhost:8765/index.html?test=1'); await p.waitForFunction('window.__ready', { timeout: 90000 });
   await p.evaluate(() => __game.start());

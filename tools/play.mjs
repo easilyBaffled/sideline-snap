@@ -4,7 +4,7 @@ const steps = JSON.parse(process.argv[2]);
 const b = await puppeteer.launch({executablePath:'/usr/bin/google-chrome', headless:'new',
   args:['--no-sandbox','--use-angle=swiftshader','--enable-unsafe-swiftshader','--ignore-gpu-blocklist']});
 const p = await b.newPage();
-await p.setViewport({width:375,height:812,deviceScaleFactor:1,isMobile:true,hasTouch:true});
+await p.setViewport({width: 844, height: 390,deviceScaleFactor:1,isMobile:true,hasTouch:true});
 const logs=[]; p.on('console',m=>{ if(!/GPU stall|404/.test(m.text())) logs.push(m.type()+': '+m.text())}); p.on('pageerror',e=>logs.push('PAGEERROR: '+e.message));
 await p.goto('http://localhost:8765/index.html?test=1',{waitUntil:'load'});
 await p.waitForFunction('window.__ready',{timeout:90000}); await p.evaluate(()=>{ __game.store.speed = 1; });

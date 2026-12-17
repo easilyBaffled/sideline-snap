@@ -4,7 +4,7 @@ const b = await puppeteer.launch({executablePath:'/usr/bin/google-chrome', headl
 const fail = async (m) => { console.log('FAIL', m); await b.close(); process.exit(1); };
 const ok = (m) => console.log('ok', m);
 async function page() {
-  const p = await b.newPage(); await p.setViewport({width:375,height:812,isMobile:true,hasTouch:true});
+  const p = await b.newPage(); await p.setViewport({width: 844, height: 390,isMobile:true,hasTouch:true});
   p.errs = []; p.on('pageerror', e => p.errs.push(e.message));
   await p.goto('http://localhost:8765/index.html?test=1'); await p.waitForFunction('window.__ready',{timeout:90000});
   await p.evaluate(() => { __game.store.speed = 1; __game.store.tutorialDone = false; });
@@ -22,15 +22,16 @@ await p.tap('.scard[data-id="booth"]'); await p.tap('.scard[data-id="tendency"]'
 r = await p.evaluate(() => { const c = document.getElementById('coach').getBoundingClientRect(), rd = [...document.querySelectorAll('#reads .chip')].map((e) => e.getBoundingClientRect().bottom); return [c.top, Math.max(...rd)]; });
 if (r[0] < r[1] - 1) await fail('coach covers intel chips ' + JSON.stringify(r)); ok('coach clears the intel chips');
 r = await p.evaluate(() => [__game.G.phase, __game.G.tut.step]); if (r[0] !== 'pre' || r[1] !== 1) await fail('after READY ' + JSON.stringify(r)); ok('READY → pre, jog step');
-await p.touchscreen.touchStart(150, 400); for (let x = 150; x <= 250; x += 20) await p.touchscreen.touchMove(x, 400); await p.touchscreen.touchEnd();
+const vc = await p.evaluate(() => { const v = __game.VF(); return [v.x + v.w / 2, v.y + v.h / 2]; });
+await p.touchscreen.touchStart(vc[0] - 50, vc[1]); for (let x = -50; x <= 50; x += 20) await p.touchscreen.touchMove(vc[0] + x, vc[1]); await p.touchscreen.touchEnd();
 await p.evaluate(() => __game.step(1/30, 20));
-const z = await p.$eval('#zoom', e => { const r = e.getBoundingClientRect(); return [r.left + 22, r.top]; });
-await p.touchscreen.touchStart(z[0], z[1] + 300); await p.touchscreen.touchMove(z[0], z[1] + 150); await p.touchscreen.touchEnd();
+const z = await p.$eval('#zoom', e => { const r = e.getBoundingClientRect(); return [r.left + 22, r.top, r.height]; });
+await p.touchscreen.touchStart(z[0], z[1] + z[2] - 10); await p.touchscreen.touchMove(z[0], z[1] + z[2] / 2); await p.touchscreen.touchEnd();
 await p.evaluate(() => __game.step(1/30, 150));
 await p.evaluate(() => { const q = __game.states().NYG10; __game.aimAt(q.x, 1.1, q.z); __game.step(1/30, 40); });
 r = await p.evaluate(() => __game.G.tut.step); if (r < 4) await fail('read step not reached, step ' + r); ok('jog, zoom, read');
 await p.evaluate(() => { let n = 0; while (__game.G.phase !== 'live' && n++ < 400) __game.step(1/30, 1); __game.step(1/30, 40); });
-await p.touchscreen.tap(187, 400); await p.evaluate(() => __game.step(1/30, 2));
+await p.touchscreen.tap(vc[0], vc[1]); await p.evaluate(() => __game.step(1/30, 2));
 r = await p.evaluate(() => [__game.G.tut.step, __game.G.frames.length]); if (r[0] !== 6 || r[1] < 1) await fail('shoot step ' + JSON.stringify(r)); ok('shot taken');
 await p.evaluate(() => { let n = 0; while (__game.G.phase !== 'sheet' && n++ < 200) __game.step(1/30, 10); });
 await p.tap('#nextBtn'); r = await p.evaluate(() => [__game.G.tut, __game.G.phase, __game.G.idx, __game.store.tutorialDone]);

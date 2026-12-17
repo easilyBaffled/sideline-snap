@@ -6,7 +6,7 @@ const b = await puppeteer.launch({ executablePath: '/usr/bin/google-chrome', hea
 const fail = async (m) => { console.log('FAIL', m); await b.close(); process.exit(1); };
 const ok = (m) => console.log('ok', m);
 async function page(q = '') {
-  const p = await b.newPage(); await p.setViewport({ width: 375, height: 812, isMobile: true, hasTouch: true });
+  const p = await b.newPage(); await p.setViewport({ width: 844, height: 390, isMobile: true, hasTouch: true });
   p.errs = []; p.on('pageerror', (e) => p.errs.push(e.message)); p.on('console', (m) => { if (['error', 'warning'].includes(m.type()) && !/404/.test(m.text())) p.errs.push(m.text()); });
   await p.goto('http://localhost:8765/index.html?test=1' + q); await p.waitForFunction('window.__ready', { timeout: 90000 });
   await p.evaluate(() => { __game.store.speed = 1; __game.store.tutorialDone = false; });

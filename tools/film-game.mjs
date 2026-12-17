@@ -9,7 +9,7 @@ const [,, snap, dir, spot = 'default', zoom = '2', aim = 'game', a0, a1] = proce
 fs.mkdirSync(dir, { recursive: true });
 for (const f of fs.readdirSync(dir)) if (/^f\d+\.jpg$/.test(f)) fs.unlinkSync(`${dir}/${f}`);
 const b = await puppeteer.launch({ executablePath: '/usr/bin/google-chrome', headless: 'new', args: ['--no-sandbox', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
-const p = await b.newPage(); await p.setViewport({ width: 375, height: 812, isMobile: true, hasTouch: true });
+const p = await b.newPage(); await p.setViewport({ width: 844, height: 390, isMobile: true, hasTouch: true });
 p.on('pageerror', (e) => console.log('PAGEERROR', e.message));
 await p.goto('http://localhost:8765/index.html?test=1'); await p.waitForFunction('window.__ready', { timeout: 90000 });
 await p.evaluate(() => { __game.store.speed = 1; }); await p.click('#startBtn');

@@ -5,7 +5,7 @@
 import puppeteer from 'puppeteer-core';
 const want = process.argv.slice(2).map(Number), TRY = JSON.parse(process.env.TUNE_TRY || '{}'); // TUNE_TRY='{"1":{"pitchCap":1}}' tries overrides by snap number
 const b = await puppeteer.launch({ executablePath: '/usr/bin/google-chrome', headless: 'new', args: ['--no-sandbox', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
-const p = await b.newPage(); await p.setViewport({ width: 375, height: 812, isMobile: true, hasTouch: true });
+const p = await b.newPage(); await p.setViewport({ width: 844, height: 390, isMobile: true, hasTouch: true });
 p.on('pageerror', (e) => console.log('PAGEERROR', e.message));
 await p.goto('http://localhost:8765/index.html?test=1'); await p.waitForFunction('window.__ready', { timeout: 90000 });
 const rows = await p.evaluate(async (want, TRY) => {

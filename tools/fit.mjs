@@ -1,7 +1,7 @@
 // Checks every screen fits 375x812 with nothing cut off, and tap targets are >= 44px.
 import puppeteer from 'puppeteer-core';
 const b = await puppeteer.launch({executablePath:'/usr/bin/google-chrome', headless:'new', args:['--no-sandbox','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
-const p = await b.newPage(); await p.setViewport({width:375,height:812,isMobile:true,hasTouch:true});
+const p = await b.newPage(); await p.setViewport({width: 844, height: 390,isMobile:true,hasTouch:true});
 const errs=[]; p.on('pageerror',e=>errs.push(e.message)); p.on('console',m=>{ if(m.type()==='error' && !/404/.test(m.text())) errs.push(m.text())});
 await p.goto('http://localhost:8765/index.html?test=1'); await p.waitForFunction('window.__ready',{timeout:90000}); await p.evaluate(()=>{ __game.store.speed = 1; });
 const check = async (name) => console.log(name, JSON.stringify(await p.evaluate(() => {

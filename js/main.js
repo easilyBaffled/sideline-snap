@@ -41,15 +41,22 @@ const BASE_FOV = 50, MAX_ZOOM = 10, FRAMES = 5, EYE = 1.15, JOG = 9.5;
 function layout() {
   W = window.innerWidth; H = window.innerHeight;
   renderer.setSize(W, H, false); cam.aspect = W / H; cam.updateProjectionMatrix();
-  const vfW = Math.min(W - 88, (H - 330) * 1.5), vfH = vfW / 1.5;
-  VF = { x: (W - vfW) / 2, y: (H - vfH) / 2, w: vfW, h: vfH };
+  // Landscape: the HUD sits on the edges (its CSS carries the notch insets); measure it and centre the largest 3:2
+  // viewfinder that fits between the scorebug, the bottom row and the zoom slider beside the film column.
+  const bug = $('bug').getBoundingClientRect(), bot = $('bottom').getBoundingClientRect(), rcol = $('rcol').getBoundingClientRect();
+  const top = bug.bottom + 6, bottom = bot.top - 6, zoomL = rcol.left - 6 - 44, right = zoomL - 8;
+  const vfH = Math.max(10, Math.min(bottom - top, (2 * (right - W / 2)) / 1.5)), vfW = vfH * 1.5;
+  VF = { x: W / 2 - vfW / 2, y: top + (bottom - top - vfH) / 2, w: vfW, h: vfH };
   Object.assign($('vf').style, { left: VF.x + 'px', top: VF.y + 'px', width: VF.w + 'px', height: VF.h + 'px' });
   const th = [['th1', VF.w / 3, 0, 1.5, VF.h], ['th2', (VF.w * 2) / 3, 0, 1.5, VF.h], ['th3', 0, VF.h / 3, VF.w, 1.5], ['th4', 0, (VF.h * 2) / 3, VF.w, 1.5]];
   for (const [id, l, t, w, h] of th) Object.assign($(id).style, { left: l + 'px', top: t + 'px', width: w + 'px', height: h + 'px' });
-  Object.assign($('zoom').style, { left: VF.x + VF.w + (W - VF.x - VF.w - 44) / 2 + 'px', top: VF.y + 'px', height: VF.h + 'px' });
+  Object.assign($('zoom').style, { left: zoomL + 'px', top: VF.y + 'px', height: VF.h + 'px' });
+  const gutter = Math.max(96, VF.x - 8 - bug.left) + 'px'; // left column for reads, the editor's tip and the practice coach
+  for (const id of ['reads', 'coach', 'tip']) $(id).style.width = gutter;
   $('banner').style.top = VF.y + 18 + 'px';
+  $('bottom').style.left = VF.x + 'px'; // the map and snap bar run under the viewfinder, so the left column reaches the bottom
   const mc = $('map'), r = mc.getBoundingClientRect(), dpr = Math.min(2, window.devicePixelRatio || 1);
-  mc.width = Math.max(10, r.width * dpr); mc.height = 58 * dpr;
+  mc.width = Math.max(10, r.width * dpr); mc.height = Math.max(10, r.height * dpr);
 }
 window.addEventListener('resize', layout);
 
@@ -800,7 +807,7 @@ async function boot() {
   G.phase = 'title'; G.sim = buildPlay(DRIVE[0]); G.rivalFrom = G.rivalTo = rivalSpot(0);
   update(0); setOutlines(cam, 2.6, H); renderer.compile(scene, cam);
   UI.loading(1); UI.doneLoading();
-  UI.showTitle(store, () => { G.phase = 'starting'; startDrive(true); }, () => { G.phase = 'starting'; startTutorial(); }, setSpeed);
+  UI.showTitle(store, () => { G.phase = 'starting'; screen.orientation?.lock?.('landscape')?.catch(() => {}); startDrive(true); }, () => { G.phase = 'starting'; startTutorial(); }, setSpeed);
   last = performance.now();
   if (!TEST) requestAnimationFrame(frame); else frame(performance.now());
   window.__ready = true;

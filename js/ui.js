@@ -94,10 +94,10 @@ export function coach(step, total, title, text, onSkip) {
   if (!title) { el.classList.add('hidden'); return; }
   el.classList.remove('hidden');
   el.innerHTML = `<div class="fill" style="padding:9px 11px 8px">
-    <div class="k" style="font-size:11px;display:flex;justify-content:space-between;align-items:center"><span>PRACTICE · ${step}/${total} · YOUR EDITOR</span>
-      <button class="btn alt" id="skipTut" style="min-height:44px;margin:-8px -6px -8px 0"><span style="min-height:38px;padding:0 10px;font-size:12px">SKIP</span></button></div>
-    <div class="k" style="font-size:16px;margin-top:2px">${esc(title)}</div>
-    <div class="p" style="font-size:13px">${esc(text)}</div></div>`;
+    <div class="k" style="font-size:11px;display:flex;justify-content:space-between;align-items:center"><span>PRACTICE ${step}/${total}</span>
+      <button class="btn alt" id="skipTut" style="min-height:44px;margin:-8px -6px 0 0"><span style="min-height:38px;padding:0 10px;font-size:12px">SKIP</span></button></div>
+    <div class="k" style="font-size:14px;margin-top:2px">${esc(title)}</div>
+    <div class="p" style="font-size:12px;line-height:1.25">${esc(text)}</div></div>`;
   on('skipTut', onSkip);
 }
 export function pulse(id) { const e = $(id); if (e) e.classList.add('pulse'); }

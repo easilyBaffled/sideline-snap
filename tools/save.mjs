@@ -1,7 +1,7 @@
 // Saving photos (fake downloads capability): viewer + SAVE PHOTO from the sheet, SAVE COVER on the magazine; no buttons without the capability.
 import puppeteer from 'puppeteer-core';
 const b = await puppeteer.launch({executablePath:'/usr/bin/google-chrome', headless:'new', args:['--no-sandbox','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
-const p = await b.newPage(); await p.setViewport({width:375,height:812,isMobile:true,hasTouch:true});
+const p = await b.newPage(); await p.setViewport({width: 844, height: 390,isMobile:true,hasTouch:true});
 const errs = []; p.on('pageerror', e => errs.push(e.message));
 const fail = async (m) => { console.log('FAIL', m); await b.close(); process.exit(1); }; const ok = (m) => console.log('ok', m);
 await p.goto('http://localhost:8765/index.html?test=1'); await p.waitForFunction('window.__ready',{timeout:90000});
