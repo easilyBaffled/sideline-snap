@@ -64,7 +64,7 @@ const save = () => { try { localStorage.setItem(STORE_KEY, JSON.stringify(store)
 const G = {
   phase: 'loading', idx: 0, sim: null, t: 0, pre: 7, s: 0, sTarget: 0, zoom: 1, yaw: Math.PI, pitch: 0, manual: false,
   frames: [], results: [], reads: new Map(), readProg: 0, readKey: null, shake: 0, roll: 0, rivalFrom: 0, rivalTo: 0,
-  firedPeaks: new Set(), runover: false, titleT: 0, tut: null, bt: 0, frameOff: { x: 0, y: 0 }, motionNeutral: null, motionNeutralAt: -1, flick: { x: 0, y: 0 }, flickS: [], settleOff: { x: 0, y: 0 }, swayT: 0,
+  firedPeaks: new Set(), runover: false, titleT: 0, tut: null, bt: 0, frameOff: { x: 0, y: 0 }, motionOff: { x: 0, y: 0 }, lensWasUp: false, flick: { x: 0, y: 0 }, flickS: [], settleOff: { x: 0, y: 0 }, swayT: 0,
 };
 const setSpeed = (v) => { store.speed = Math.min(1, Math.max(0.4, v)); save(); };
 
@@ -83,9 +83,6 @@ function startMotion() { // from a tap: iPhones ask permission here
   if (typeof ask === 'function') ask.call(DeviceOrientationEvent).then((r) => { if (r === 'granted') listenMotion(); else UI.banner('MOTION OFF · DRAG TO AIM'); }, () => {});
   else listenMotion();
 }
-// the phone owns the aim from the snap until the whistle, once its sensor is talking (and it has been re-centered for this snap)
-const motionReady = () => store.motion && motion.live && G.phase === 'live';
-const motionOwns = () => motionReady() && G.motionNeutralAt === G.idx;
 const motionUI = CAN_MOTION ? { onPlay: startMotion, onToggle: (on) => { store.motion = on; save(); }, onSens: (v) => { store.motionSens = motion.sens = v; save(); } } : null;
 const sound = new Sound();
 const pool = new Map();
@@ -217,14 +214,6 @@ function placeCamera(dt) {
   cam.position.set(p.x, EYE + bob, p.z);
   if (G.shake > 0) { cam.position.x += (Math.random() - 0.5) * G.shake; cam.position.y += (Math.random() - 0.5) * G.shake; G.shake = Math.max(0, G.shake - dt * 1.6); }
   const lensUp = G.zoom >= 1.5;
-  // Motion aim: after the snap the phone is the camera. It starts from the aim at the snap and turns exactly as you turn; no ball-follow.
-  if (motionOwns()) {
-    const m = motion.angles();
-    let ty = G.motionNeutral.yaw - m.yaw, tp = G.motionNeutral.pitch + m.pitch; // the game's yaw grows to the left
-    if (lensUp) { const vf = THREE.MathUtils.degToRad(BASE_FOV / G.zoom), hf = 2 * Math.atan(Math.tan(vf / 2) * cam.aspect); ty += G.frameOff.x * (hf / 2) * (VF.w / W); tp += G.frameOff.y * (vf / 2) * (VF.h / H); }
-    const k = Math.min(1, (G.realDt || dt) * 20); // the filter already smoothed it: stay close to the hand
-    G.yaw = angLerp(G.yaw, ty, k); G.pitch = lerp(G.pitch, tp, k);
-  } else
   // The camera follows the ball's owner once the ball is snapped (and always with the lens down).
   // With the lens up, your drag sets a framing offset that the follow keeps.
   if (G.phase === 'live' || (!lensUp && G.phase !== 'title')) {
@@ -232,7 +221,8 @@ function placeCamera(dt) {
     let ty = Math.atan2(o.x - p.x, o.z - p.z), tp = Math.atan2(Math.max(0.6, o.y) - EYE, Math.hypot(o.x - p.x, o.z - p.z));
     if (lensUp) {
       const vf = THREE.MathUtils.degToRad(BASE_FOV / G.zoom), hf = 2 * Math.atan(Math.tan(vf / 2) * cam.aspect);
-      ty += G.frameOff.x * (hf / 2) * (VF.w / W); tp += G.frameOff.y * (vf / 2) * (VF.h / H);
+      const fx = clamp(G.frameOff.x + G.motionOff.x, -FRAME_LIM.x, FRAME_LIM.x), fy = clamp(G.frameOff.y + G.motionOff.y, -FRAME_LIM.y, FRAME_LIM.y); // your drag plus your tilt
+      ty += fx * (hf / 2) * (VF.w / W); tp += fy * (vf / 2) * (VF.h / H);
     } else tp += 0.05;
     const k = Math.min(1, (G.realDt || dt) * (lensUp ? 7 : 5));
     G.yaw = angLerp(G.yaw, ty, k); G.pitch = lerp(G.pitch, tp, k);
@@ -242,7 +232,7 @@ function placeCamera(dt) {
   cam.fov = BASE_FOV / G.zoom; cam.updateProjectionMatrix();
   // handheld: the long lens breathes, and settles after a new lock. These bend where the lens looks this frame, not the aim.
   let yaw = G.yaw, pitch = G.pitch;
-  if (lensUp && ['pre', 'live'].includes(G.phase) && !motionOwns()) { // real hands need no fake sway
+  if (lensUp && ['pre', 'live'].includes(G.phase)) {
     const vf = THREE.MathUtils.degToRad(cam.fov), hf = 2 * Math.atan(Math.tan(vf / 2) * cam.aspect), sw = sway(G.swayT, G.zoom, vf, reducedMotion());
     yaw += sw.yaw + G.settleOff.x * (hf / 2) * (VF.w / W); pitch += sw.pitch + G.settleOff.y * (vf / 2) * (VF.h / H);
   }
@@ -654,8 +644,11 @@ function significance(a) {
 }
 function handheld(realDt) {
   G.swayT += realDt;
-  // motion aim: at the snap, however you hold the phone becomes the camera's aim at that moment
-  if (motionReady() && G.motionNeutralAt !== G.idx) { motion.recenter(); G.motionNeutral = { yaw: G.yaw, pitch: G.pitch }; G.motionNeutralAt = G.idx; }
+  // motion aim: neutral is however you hold the phone at the snap, or when you raise the lens
+  const lensUp = G.zoom >= 1.5, use = store.motion && motion.live && G.phase === 'live' && lensUp;
+  if (use && (!G.lensWasUp || G.motionNeutralAt !== G.idx)) { motion.recenter(); G.motionNeutralAt = G.idx; }
+  G.lensWasUp = lensUp && G.phase === 'live';
+  G.motionOff = use ? motion.offset() : { x: 0, y: 0 };
   if (G.dragging || (!G.flick.x && !G.flick.y)) return;
   if (G.phase !== 'live' || G.zoom < 1.5) { G.flick = { x: 0, y: 0 }; return; }
   const r = coast(G.frameOff, G.flick, realDt, FRAME_LIM);
@@ -686,7 +679,7 @@ function updateReticle(dt) {
   UI.reticle(G.ret.x - VF.x, G.ret.y - VF.y, !!G.lock);
   if (G.lock && G.lock !== prevLock && G.zoom >= 1.5) { // a new lock with the lens up: clunk
     UI.clunk(); sound.burst(0.02, 5200, 'highpass', 0.35);
-    if (!reducedMotion() && !motionOwns()) settle.kick(tx - cx, -(ty - cy), 0.025);
+    if (!reducedMotion()) settle.kick(tx - cx, -(ty - cy), 0.025);
   }
   G.settleOff = settle.step(dt);
 }
