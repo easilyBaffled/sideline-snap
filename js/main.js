@@ -208,7 +208,7 @@ function placeCamera(dt) {
     const k = Math.min(1, (G.realDt || dt) * (lensUp ? 7 : 5));
     G.yaw = angLerp(G.yaw, ty, k); G.pitch = lerp(G.pitch, tp, k);
   }
-  if (G.phase === 'live' && has(G.loadout, 'zoom')) aimAssist(G.realDt || dt, p); // the card zooms from any lens height
+  if (G.phase === 'live') aimAssist(G.realDt || dt, p); // during the play the lens zooms for you
   G.pitch = clamp(G.pitch, -0.6, 0.6);
   cam.fov = BASE_FOV / G.zoom; cam.updateProjectionMatrix();
   // handheld: the long lens breathes, and settles after a new lock. These bend where the lens looks this frame, not the aim.
@@ -410,7 +410,7 @@ function beginPlay(i, quick = false) {
 
 // Quick start (PLAY on the title): the first snap skips the scouting panel. A free kit, the booth call and a short clock: you're shooting
 // within seconds. Scouting starts on snap 2.
-const QUICK_KIT = ['booth', 'spot', 'bullet', 'zoom', 'now'];
+const QUICK_KIT = ['booth', 'spot', 'bullet', 'now'];
 async function quickSnap() {
   const seq = G.bakeSeq;
   G.loadout = newLoadout(99); for (const id of QUICK_KIT) toggle(G.loadout, id);
@@ -462,7 +462,7 @@ function readyToSnap() {
   G.phase = 'pre';
   UI.hideScreen();
   UI.renderReads(G.reads, has(G.loadout, 'spot') ? 0 : 2, G.intel);
-  UI.loadoutIcons(['spot', 'bullet', 'zoom', 'now'].filter((id) => has(G.loadout, id)));
+  UI.loadoutIcons(['spot', 'bullet', 'now'].filter((id) => has(G.loadout, id)));
   if (G.tut) tutorialTick();
 }
 
@@ -809,7 +809,7 @@ async function boot() {
 // test hooks for automated checks (stepping the clock with the draw loop stopped)
 window.__game = {
   G, store, step(dt, n = 1) { for (let i = 0; i < n; i++) update(dt); hudFrame(); aimFx(cam); setOutlines(cam, 2.6, H); renderer.render(scene, cam); },
-  start: () => startDrive(), quickStart: () => startDrive(true), tutorial: () => startTutorial(), capture, ready: () => readyToSnap(), buy: (id) => { toggle(G.loadout, id); if (G.phase === 'scout') showScout(); }, setZoom: (z) => (G.zoom = z), aimAt(x, y, z) { const p = photogPos(); G.yaw = Math.atan2(x - p.x, z - p.z); G.pitch = Math.atan2(y - EYE, Math.hypot(x - p.x, z - p.z)); },
+  start: () => startDrive(), quickStart: () => startDrive(true), tutorial: () => startTutorial(), capture, ready: () => readyToSnap(), buy: (id) => { toggle(G.loadout, id); if (G.phase === 'scout') showScout(); }, setZoom: (z) => { G.zoom = z; G.zoomTouched = performance.now(); }, aimAt(x, y, z) { const p = photogPos(); G.yaw = Math.atan2(x - p.x, z - p.z); G.pitch = Math.atan2(y - EYE, Math.hypot(x - p.x, z - p.z)); },
   moveTo(x) { G.s = G.sTarget = trackS({ x }); }, moveEnd(z) { G.s = G.sTarget = trackS({ end: z }); },
   setSaver: (fn) => UI.setSaver(fn), states: () => states, photoCam, cam, VF: () => VF, info: () => ({ ...renderer.info.render, crowd: world.crowdCount, crowdTris: world.crowdTris }), endPlay, beginPlay, finishDrive, UI, reactFor,
   // actor hooks for tools/actor-check.mjs

@@ -21,7 +21,8 @@ for (const q of ['test=1', 'test=1&asyncbake=1']) {
   r = await p.evaluate(() => ({ screen: !document.getElementById('screen').classList.contains('hidden') && document.getElementById('screen').textContent.includes('READY'),
     kit: [...__game.G.loadout.owned], t: __game.G.t, idx: __game.G.idx, intel: __game.G.intel.map((i) => i.who), tip: document.getElementById('tip')?.textContent || '' }));
   if (r.screen || r.idx !== 0) await fail(q + ' scouting panel shown on the quick snap ' + JSON.stringify(r));
-  for (const id of ['booth', 'spot', 'bullet', 'zoom', 'now']) if (!r.kit.includes(id)) await fail(q + ' kit missing ' + id + ' ' + JSON.stringify(r));
+  for (const id of ['booth', 'spot', 'bullet', 'now']) if (!r.kit.includes(id)) await fail(q + ' kit missing ' + id + ' ' + JSON.stringify(r));
+  if (r.kit.includes('zoom')) await fail(q + ' kit still has the AUTO-ZOOM card ' + JSON.stringify(r));
   if (r.t < -4.01 || !r.intel.includes('BOOTH')) await fail(q + ' clock/intel ' + JSON.stringify(r));
   ok(q + ' snap 1: no panel, free kit, booth call, clock ' + r.t.toFixed(2));
   await p.evaluate(() => { let n = 0; while (__game.G.phase !== 'live' && n++ < 400) __game.step(1 / 30, 1); });

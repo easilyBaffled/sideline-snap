@@ -6,7 +6,6 @@ export const CARDS = [
   { id: 'booth', name: 'BOOTH HEADSET', cost: 2, kind: 'intel', blurb: 'The producer names the target and depth' },
   { id: 'spot', name: 'STAND-HERE MARKER', cost: 1, kind: 'help', blurb: 'The editor’s spot, right away' },
   { id: 'bullet', name: 'BULLET TIME', cost: 2, kind: 'help', blurb: 'Slow-mo when the ball comes near you' },
-  { id: 'zoom', name: 'AUTO-ZOOM', cost: 1, kind: 'help', blurb: 'Zoom frames the ball’s owner' },
   { id: 'now', name: '“NOW” FLASH', cost: 1, kind: 'help', blurb: 'Brackets flash at the catch, hit or sack' },
 ];
 const COST = Object.fromEntries(CARDS.map((c) => [c.id, c.cost]));

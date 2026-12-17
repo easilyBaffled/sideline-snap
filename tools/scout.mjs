@@ -28,11 +28,11 @@ if (r !== 0) await fail('(d) bt=' + r); ok('(d) no bullet time without the card'
 r = await p.evaluate(() => { const g = __game, G = g.G; g.beginPlay(6); g.buy('bullet'); g.ready(); g.moveTo(10); g.step(1/30, Math.round(-G.t*30)+2); let mx = 0; for (let i = 0; i < 90; i++) { g.step(1/30, 1); mx = Math.max(mx, G.bt); }
   g.beginPlay(10); const left = G.loadout.left; g.ready(); g.moveTo(33); g.step(1/30, Math.round(-G.t*30)+2); let mx3 = 0; for (let i = 0; i < 90; i++) { g.step(1/30, 1); mx3 = Math.max(mx3, G.bt); } return [mx, left, mx3]; });
 if (!(r[0] > 0.5) || r[1] !== 4 || r[2] !== 0) await fail('(e) ' + JSON.stringify(r)); ok('(e) bullet time only when bought; fresh pool next snap');
-// (h) auto-zoom bought, lens left at 1x: zoom still frames the play (final-review finding)
-r = await p.evaluate(() => { const g = __game, G = g.G; g.beginPlay(0); g.buy('zoom'); g.ready(); g.setZoom(1); g.moveTo(-19); g.step(1/30, Math.round(-G.t*30)+2); let mx = 0; for (let i = 0; i < 60; i++) { g.step(1/30, 1); mx = Math.max(mx, G.zoom); } return mx; });
-if (!(r > 1.6)) await fail('(h) auto-zoom at 1x stayed ' + r); ok('(h) auto-zoom works from lens 1x');
+// (h) no card needed: lens left at 1x, auto-zoom still frames the play
+r = await p.evaluate(() => { const g = __game, G = g.G; g.beginPlay(0); g.ready(); G.zoom = 1; g.moveTo(-19); g.step(1/30, Math.round(-G.t*30)+2); let mx = 0; for (let i = 0; i < 60; i++) { g.step(1/30, 1); mx = Math.max(mx, G.zoom); } return mx; });
+if (!(r > 1.6)) await fail('(h) auto-zoom at 1x stayed ' + r); ok('(h) auto-zoom frames the play with no card, from lens 1x');
 // (i) help icons sit on the film strip, clear of the snap bar (final-review finding)
-r = await p.evaluate(() => { const g = __game; g.beginPlay(1); ['spot','zoom','now'].forEach((id) => g.buy(id)); g.ready(); g.step(1/30, 2); const a = document.querySelector('#loadout span').getBoundingClientRect(), s = document.getElementById('snap').getBoundingClientRect(); return [a.bottom, s.top, a.top, s.bottom]; });
+r = await p.evaluate(() => { const g = __game; g.beginPlay(1); ['spot','now'].forEach((id) => g.buy(id)); g.ready(); g.step(1/30, 2); const a = document.querySelector('#loadout span').getBoundingClientRect(), s = document.getElementById('snap').getBoundingClientRect(); return [a.bottom, s.top, a.top, s.bottom]; });
 if (r[0] > r[1] && r[2] < r[3]) await fail('(i) icons overlap snap bar ' + JSON.stringify(r)); ok('(i) help icons clear of the snap bar');
 if (errs.length) await fail('(g) errors ' + JSON.stringify(errs)); ok('(g) no page errors');
 await b.close();
