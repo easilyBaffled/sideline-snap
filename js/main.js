@@ -201,7 +201,7 @@ function placeCamera(dt) {
   if (G.phase === 'live' || (!lensUp && G.phase !== 'title')) {
     const o = ownerPoint();
     let ty = Math.atan2(o.x - p.x, o.z - p.z), tp = Math.atan2(Math.max(0.6, o.y) - EYE, Math.hypot(o.x - p.x, o.z - p.z));
-    if (lensUp) {
+    if (G.phase === 'live') { // your framing holds at any zoom during the play
       const vf = THREE.MathUtils.degToRad(BASE_FOV / G.zoom), hf = 2 * Math.atan(Math.tan(vf / 2) * cam.aspect);
       ty += G.frameOff.x * (hf / 2) * (VF.w / W); tp += G.frameOff.y * (vf / 2) * (VF.h / H);
     } else tp += 0.05;
@@ -305,8 +305,8 @@ function bestSpot(p) {
 
 // ---------- capture ----------
 function capture() {
-  if (!['pre', 'live'].includes(G.phase) || G.frames.length >= FRAMES) return;
-  if (G.tut && G.tut.step < 5) { UI.banner('WAIT FOR THE SNAP'); return; }
+  if (G.phase === 'pre') { UI.banner('WAIT FOR THE SNAP'); return; } // live play is when you shoot
+  if (G.phase !== 'live' || G.frames.length >= FRAMES) return;
   sound.shutter();
   photoCam.copy(cam); photoCam.setViewOffset(W, H, VF.x, VF.y, VF.w, VF.h); photoCam.updateProjectionMatrix(); photoCam.updateMatrixWorld();
   aimFx(photoCam);
@@ -505,7 +505,7 @@ const TUT = [
   ['RAISE YOUR LENS', 'Drag the zoom slider up, or pinch. Past 1.5× the lens is up: dragging aims instead of jogging.', 'zoom'],
   ['READ A TELL', 'Frame a player and the brackets snap onto him. Hold the lock until the ring fills. Try the quarterback, #10.', null],
   ['WATCH THE CLOCK', 'Tells say where the ball is going. This one is coming to your side, short. The snap is coming.', 'snap'],
-  ['FRAME AND SHOOT', 'After the snap the camera follows the ball. Drag to nudge your framing; it holds. Tap to fire. The catch is the money shot.', 'film'],
+  ['FRAME AND SHOOT', 'After the snap your spot is locked and the camera follows and zooms for you. Drag to frame; it holds. Tap to fire. The catch is the money shot.', 'film'],
 ];
 function tutorialCoach() {
   const k = G.tut.step, t = TUT[k];
@@ -626,7 +626,7 @@ function significance(a) {
 function handheld(realDt) {
   G.swayT += realDt;
   if (G.dragging || (!G.flick.x && !G.flick.y)) return;
-  if (G.phase !== 'live' || G.zoom < 1.5) { G.flick = { x: 0, y: 0 }; return; }
+  if (G.phase !== 'live') { G.flick = { x: 0, y: 0 }; return; }
   const r = coast(G.frameOff, G.flick, realDt, FRAME_LIM);
   G.frameOff = r.off; G.flick = Math.hypot(r.v.x, r.v.y) < 0.01 ? { x: 0, y: 0 } : r.v;
 }
@@ -713,7 +713,7 @@ function hudFrame() {
   // snap bar + zoom + map
   if (G.phase === 'pre') UI.snapBar(-G.t / G.pre, G.tut && G.tut.step < 4 ? 'CLOCK STOPPED · PRACTICE' : `SNAP IN ${Math.ceil(-G.t / store.speed)}` + (G.idx < 2 && !G.tut ? ' · ZOOM IN TO READ TELLS' : ''), false);
   else UI.snapBar(1, `${G.bt > 0.15 ? 'BULLET TIME' : 'LIVE'} · ${FRAMES - G.frames.length} FRAME${FRAMES - G.frames.length === 1 ? '' : 'S'} LEFT`, true, G.bt > 0.15);
-  UI.zoom(G.zoom, MAX_ZOOM);
+  UI.zoom(G.zoom, MAX_ZOOM); $('zoom').classList.toggle('locked', liveLocked());
   UI.map(G, photogPos(), states, rivalWorld(lerp(G.rivalFrom, G.rivalTo, clamp((G.t + G.pre) / 2.6, 0, 1))), trackPos(G.sTarget), G.spotHint);
 }
 
@@ -727,6 +727,7 @@ function frame(now) {
 }
 
 // ---------- input ----------
+const liveLocked = () => G.phase === 'live'; // snap to whistle: your spot and the zoom are locked, a drag only frames
 const ptrs = new Map(); let pinch0 = null, down = null;
 canvas.addEventListener('pointerdown', (e) => {
   canvas.setPointerCapture(e.pointerId); ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
@@ -737,11 +738,11 @@ canvas.addEventListener('pointerdown', (e) => {
 canvas.addEventListener('pointermove', (e) => {
   const p = ptrs.get(e.pointerId); if (!p) return;
   const dx = e.clientX - p.x, dy = e.clientY - p.y; p.x = e.clientX; p.y = e.clientY;
-  if (ptrs.size === 2 && pinch0) { G.zoomTouched = performance.now(); const [a, b] = [...ptrs.values()]; G.zoom = clamp(pinch0.z * Math.hypot(a.x - b.x, a.y - b.y) / pinch0.d, 1, MAX_ZOOM); return; }
+  if (ptrs.size === 2 && pinch0) { if (liveLocked()) return; G.zoomTouched = performance.now(); const [a, b] = [...ptrs.values()]; G.zoom = clamp(pinch0.z * Math.hypot(a.x - b.x, a.y - b.y) / pinch0.d, 1, MAX_ZOOM); return; }
   if (!down) return;
   if (Math.hypot(e.clientX - down.x, e.clientY - down.y) > 9) down.moved = true;
   if (!down.moved || !['pre', 'live'].includes(G.phase)) return;
-  if (G.zoom >= 1.5 && G.phase === 'live') {
+  if (liveLocked()) {
     G.frameOff.x = clamp(G.frameOff.x + dx / (VF.w / 2), -FRAME_LIM.x, FRAME_LIM.x); G.frameOff.y = clamp(G.frameOff.y + dy / (VF.h / 2), -FRAME_LIM.y, FRAME_LIM.y); G.dragging = true;
     G.flickS.push({ t: performance.now() / 1000, x: G.frameOff.x, y: G.frameOff.y }); if (G.flickS.length > 12) G.flickS.shift();
   } else if (G.zoom >= 1.5) { const rpp = THREE.MathUtils.degToRad(cam.fov) / H; G.yaw += dx * rpp; G.pitch += dy * rpp; G.dragging = true; }
@@ -758,10 +759,10 @@ const endPtr = (e) => {
 canvas.addEventListener('pointerup', endPtr); canvas.addEventListener('pointercancel', endPtr);
 const zoomEl = $('zoom');
 const zoomFromY = (y) => { G.zoomTouched = performance.now(); const r = zoomEl.getBoundingClientRect(); const k = clamp(1 - (y - r.top - 8) / (r.height - 16), 0, 1); G.zoom = Math.pow(MAX_ZOOM, k); };
-zoomEl.addEventListener('pointerdown', (e) => { zoomEl.setPointerCapture(e.pointerId); zoomFromY(e.clientY); });
-zoomEl.addEventListener('pointermove', (e) => { if (e.buttons || e.pointerType === 'touch') zoomFromY(e.clientY); });
+zoomEl.addEventListener('pointerdown', (e) => { if (liveLocked()) return; zoomEl.setPointerCapture(e.pointerId); zoomFromY(e.clientY); });
+zoomEl.addEventListener('pointermove', (e) => { if (!liveLocked() && (e.buttons || e.pointerType === 'touch')) zoomFromY(e.clientY); });
 $('map').addEventListener('pointerdown', (e) => {
-  if (!['pre', 'live'].includes(G.phase)) return;
+  if (G.phase !== 'pre') return; // the mini-map moves you before the snap only
   const r = e.currentTarget.getBoundingClientRect(); const fx2 = UI.mapToField((e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height);
   G.sTarget = fx2.x > TRACK.xMax + 1 ? trackS({ end: clamp(fx2.z, TRACK.zEndMin, TRACK.z) }) : trackS({ x: fx2.x });
   G.zoom = 1;
