@@ -145,5 +145,13 @@ const fmt = (o) => `${o.n}[${[o.l, o.t, o.r, o.b].map(Math.round)}]`;
   ok('(l) off-screen ball arrow stays inside the viewfinder');
   if (errs.length) await fail('page errors ' + errs); await p.close();
 }
+{ // (n) the rival's arrow on the mini-map appears only after the snap (the map marks data-rival when it draws her)
+  const { p, errs } = await open(); await toPre(p); await p.evaluate(() => __game.step(1 / 30, 10));
+  const shown = () => p.evaluate(() => document.getElementById('map').dataset.rival);
+  const pre = await shown(); await toLive(p); await p.evaluate(() => __game.step(1 / 30, 2)); const live = await shown();
+  if (pre !== '0' || live !== '1') await fail(`(n) rival arrow on the map: before the snap ${pre}, after ${live}`);
+  ok('(n) rival arrow hidden before the snap, shown after');
+  if (errs.length) await fail('page errors ' + errs); await p.close();
+}
 ok('all');
 await b.close();

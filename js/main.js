@@ -724,7 +724,7 @@ function hudFrame() {
   if (G.phase === 'pre') UI.snapBar(-G.t / G.pre, G.tut && G.tut.step < 4 ? 'CLOCK STOPPED · PRACTICE' : `SNAP IN ${Math.ceil(-G.t / store.speed)}` + (G.idx < 2 && !G.tut ? ' · ZOOM IN TO READ TELLS' : ''), false);
   else UI.snapBar(1, `${G.bt > 0.15 ? 'BULLET TIME' : 'LIVE'} · ${FRAMES - G.frames.length} FRAME${FRAMES - G.frames.length === 1 ? '' : 'S'} LEFT`, true, G.bt > 0.15);
   UI.zoom(G.zoom, MAX_ZOOM); $('zoom').classList.toggle('locked', liveLocked());
-  UI.map(G, photogPos(), states, rivalWorld(lerp(G.rivalFrom, G.rivalTo, clamp((G.t + G.pre) / 2.6, 0, 1))), trackPos(G.sTarget), G.spotHint);
+  UI.map(G, photogPos(), states, G.phase === 'live' ? rivalWorld(lerp(G.rivalFrom, G.rivalTo, clamp((G.t + G.pre) / 2.6, 0, 1))) : null, trackPos(G.sTarget), G.spotHint); // her arrow only once the ball is snapped
 }
 
 function frame(now) {

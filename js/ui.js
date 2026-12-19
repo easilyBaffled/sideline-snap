@@ -51,7 +51,7 @@ export function showTitle(store, onStart, onTutorial, onSpeed) {
         <div class="note"><b>Before each snap:</b> the clock waits while you spend 4 energy on intel or help. Tap READY to start it.</div>
         <div class="note"><b>Then:</b> zoom in on players to read their tells, and drag to jog to your spot.</div>
         <div class="note"><b>After the snap:</b> your spot locks and the camera follows and zooms. Drag to frame, tap to shoot. Your editor grades every frame.</div>
-        <div class="note"><b>Your rival</b> is on the same sideline. Watch where she stands, then compare shots.</div>
+        <div class="note"><b>Your rival</b> is on the same sideline. Her red arrow shows on the mini-map once the ball is snapped; compare shots after each play.</div>
         <div id="diag" class="note" style="opacity:.55;font-size:10px"></div>
       </details>
       ${speedRow(store.speed)}
@@ -220,7 +220,8 @@ export function map(G, you, states, riv, tgt, spot) {
   const tri = (px, pz, fill, s = 9) => { x.fillStyle = fill; x.strokeStyle = '#1b1a2e'; x.lineWidth = 2.5; x.beginPath(); x.moveTo(X(px), Z(pz) - s); x.lineTo(X(px) + s * 0.8, Z(pz) + s * 0.6); x.lineTo(X(px) - s * 0.8, Z(pz) + s * 0.6); x.closePath(); x.fill(); x.stroke(); };
   if (Math.abs(tgt.x - you.x) + Math.abs(tgt.z - you.z) > 0.5) { x.strokeStyle = '#ffd23f'; x.lineWidth = 2; x.beginPath(); x.arc(X(tgt.x), Z(tgt.z), 6, 0, 7); x.stroke(); }
   if (spot) { x.fillStyle = '#ffd23f'; x.strokeStyle = '#1b1a2e'; x.lineWidth = 2.5; const sx = X(spot.x), sz = Z(spot.z - 1); x.beginPath(); x.moveTo(sx, sz - 8); x.lineTo(sx + 7, sz); x.lineTo(sx, sz + 8); x.lineTo(sx - 7, sz); x.closePath(); x.fill(); x.stroke(); }
-  tri(riv.x, riv.z - 1, '#e8453c', 8);
+  if (riv) tri(riv.x, riv.z - 1, '#e8453c', 8); // the rival: hidden until the snap
+  c.dataset.rival = riv ? '1' : '0';
   tri(you.x, you.z - 1, '#ffd23f', 10);
 }
 
