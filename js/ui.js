@@ -391,7 +391,7 @@ export function showScout(o, onToggle, onReady, onBinder) {
     </div></div>`, 'dim', 'flex-end');
   { // the card starts where the viewfinder does, so the editor's left column (reads, tip, practice coach) stays clear
     const sc = $('scout'), vl = $('vf').getBoundingClientRect().left, from = sc.getBoundingClientRect().left;
-    if (vl > from) sc.style.marginLeft = Math.round(vl - from) + 'px';
+    if (vl > from) sc.style.marginLeft = Math.round((vl - from) / K) + 'px';
   }
   $('readyBtn').style.flex = '1';
   if (pending) { $('readyBtn').textContent = '…'; $('readyBtn').style.opacity = '.55'; } // the contact bake is still running
@@ -406,10 +406,13 @@ export function loadoutIcons(ids) {
 }
 
 // the coach and tip panels sit just under the reads row, so they never hide a chip
+let K = 1; // the HUD and screen scale (CSS --k): elements inside take positions in their own, scaled px
+export const scale = () => K;
+export function setScale(k) { K = k; document.documentElement.style.setProperty('--k', String(k)); }
 export function placeBelowReads() {
   // under the read chips, but never past the bottom row's baseline: with many chips the panel overlaps the lowest ones
   const b = $('reads').getBoundingClientRect().bottom, floor = $('bottom').getBoundingClientRect().bottom;
-  for (const id of ['coach', 'tip']) { const el = $(id); el.style.top = Math.round(Math.max(0, Math.min(b + 6, floor - el.offsetHeight))) + 'px'; }
+  for (const id of ['coach', 'tip']) { const el = $(id); el.style.top = Math.round(Math.max(0, Math.min(b + 6, floor - el.offsetHeight * K)) / K) + 'px'; }
 }
 
 // ---------- saving photos (the artifact's downloads capability; hidden where it isn't available) ----------

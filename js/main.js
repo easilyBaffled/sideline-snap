@@ -41,6 +41,8 @@ const BASE_FOV = 50, MAX_ZOOM = 10, FRAMES = 5, EYE = 1.15, JOG = 9.5;
 function layout() {
   W = window.innerWidth; H = window.innerHeight;
   renderer.setSize(W, H, false); cam.aspect = W / H; cam.updateProjectionMatrix();
+  UI.setScale(Math.max(0.75, Math.min(1, H / 350, W / 760))); // e.g. 0.91 in the Claude app's viewer (737x318)
+  const k = UI.scale();
   // Landscape: the HUD sits on the edges (its CSS carries the notch insets); measure it and centre the largest 3:2
   // viewfinder that fits between the scorebug, the bottom row and the zoom slider beside the film column.
   const bug = $('bug').getBoundingClientRect(), bot = $('bottom').getBoundingClientRect(), rcol = $('rcol').getBoundingClientRect();
@@ -51,10 +53,10 @@ function layout() {
   const th = [['th1', VF.w / 3, 0, 1.5, VF.h], ['th2', (VF.w * 2) / 3, 0, 1.5, VF.h], ['th3', 0, VF.h / 3, VF.w, 1.5], ['th4', 0, (VF.h * 2) / 3, VF.w, 1.5]];
   for (const [id, l, t, w, h] of th) Object.assign($(id).style, { left: l + 'px', top: t + 'px', width: w + 'px', height: h + 'px' });
   Object.assign($('zoom').style, { left: zoomL + 'px', top: VF.y + 'px', height: VF.h + 'px' });
-  const gutter = Math.max(96, VF.x - 8 - bug.left) + 'px'; // left column for reads, the editor's tip and the practice coach
+  const gutter = Math.max(96, VF.x - 8 - bug.left) / k + 'px'; // left column for reads, the editor's tip and the practice coach (in their scaled px)
   for (const id of ['reads', 'coach', 'tip']) $(id).style.width = gutter;
   $('banner').style.top = VF.y + 18 + 'px';
-  $('bottom').style.left = VF.x + 'px'; // the map and snap bar run under the viewfinder, so the left column reaches the bottom
+  $('bottom').style.left = VF.x / k + 'px'; // the map and snap bar run under the viewfinder, so the left column reaches the bottom
   const mc = $('map'), r = mc.getBoundingClientRect(), dpr = Math.min(2, window.devicePixelRatio || 1);
   mc.width = Math.max(10, r.width * dpr); mc.height = Math.max(10, r.height * dpr);
   UI.placeBelowReads(); // the coach and tip follow a new screen height

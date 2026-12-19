@@ -14,7 +14,7 @@
 :root{--ink:#1b1a2e;--paper:#fbf3e2;--gold:#ffd23f;--red:#e8453c;--turf:#3f9b4a;--turf2:#2c6e45;--sky:#7cc6ef;--stands:#3a3f6b;--white:#f4f1e6;
   --st:env(safe-area-inset-top,0px);--sb:env(safe-area-inset-bottom,0px);--sl:env(safe-area-inset-left,0px);--sr:env(safe-area-inset-right,0px);--rcol:78px}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
-html,body{margin:0;height:100%;overflow:hidden;background:var(--ink);font-family:Rubik,sans-serif;font-weight:600;color:var(--ink);
+html,body{margin:0;height:100%;-webkit-text-size-adjust:100%;text-size-adjust:100%;overflow:hidden;background:var(--ink);font-family:Rubik,sans-serif;font-weight:600;color:var(--ink);
   user-select:none;-webkit-user-select:none;touch-action:none;overscroll-behavior:none}
 #app{position:fixed;inset:0;overflow:hidden}
 #gl{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none}
@@ -131,6 +131,8 @@ html,body{margin:0;height:100%;overflow:hidden;background:var(--ink);font-family
 #viewer .vin{width:100%;max-width:640px}
 #screen img[data-save]{cursor:zoom-in}
 /* screens */
+/* --k shrinks the HUD panels and screens on phones shorter or narrower than the 844x390 design (set by layout()) */
+#top,#bottom,#rcol,#coach,#tip,#screen,#viewer .vin{zoom:var(--k,1)}
 #screen{position:absolute;inset:0;pointer-events:auto;display:flex;flex-direction:column;padding:calc(var(--st) + 12px) calc(var(--sr) + 12px) calc(var(--sb) + 12px) calc(var(--sl) + 12px)}
 /* landscape screens: two columns side by side */
 .cols{display:flex;gap:12px;flex:1;min-height:0}

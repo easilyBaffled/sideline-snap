@@ -4,7 +4,7 @@ const b = await puppeteer.launch({ executablePath: '/usr/bin/google-chrome', hea
 const fail = async (m) => { console.log('FAIL', m); await b.close(); process.exit(1); };
 const ok = (m) => console.log('ok', m);
 const VIEW = { width: 844, height: 390, isMobile: true, hasTouch: true };
-const SIZES = [[844, 390], [667, 375], [812, 340]];
+const SIZES = [[844, 390], [667, 375], [812, 340], [737, 318]]; // 737x318: the Claude app's artifact viewer on an iPhone
 
 async function open(view = VIEW) {
   const p = await b.newPage(); await p.setViewport(view);
@@ -44,6 +44,9 @@ const fmt = (o) => `${o.n}[${[o.l, o.t, o.r, o.b].map(Math.round)}]`;
   await p.setViewport(VIEW);
   if (await p.evaluate(() => getComputedStyle(document.getElementById('rotate')).display !== 'none')) await fail('(d) prompt still shown sideways');
   ok('(d) upright shows the turn-sideways prompt, sideways hides it');
+  // iPhone enlarges text in landscape unless the page opts out; headless Chrome doesn't, so check the opt-out is in the CSS
+  if (!(await p.evaluate(() => [...document.styleSheets].some((sh) => [...sh.cssRules].some((r) => /text-size-adjust:\s*100%/.test(r.cssText)))))) await fail('(d) no text-size-adjust: 100% — iPhone will enlarge the text sideways');
+  ok('(d) text is not enlarged by iPhone in landscape');
   if (errs.length) await fail('page errors ' + errs); await p.close();
 }
 { // (e) HUD fits on the edges at every size; (f) film column; (g) safe areas
@@ -61,7 +64,7 @@ const fmt = (o) => `${o.n}[${[o.l, o.t, o.r, o.b].map(Math.round)}]`;
       if (hit(a, vf)) await fail(`(e) ${w}x${h} ${fmt(a)} covers the viewfinder ${fmt(vf)}`);
       for (const c of items) if (c !== a && !(a.n.startsWith('#reads') && c.n.startsWith('#reads')) && hit(a, c)) await fail(`(e) ${w}x${h} ${fmt(a)} overlaps ${fmt(c)}`);
     }
-    for (const a of items.filter((i) => ['#zoom', '#map', '#binderBtn'].some((s) => i.n.startsWith(s)))) if (a.r - a.l < 44 || a.b - a.t < 44) await fail(`(e) ${w}x${h} small target ${fmt(a)}`);
+    for (const a of items.filter((i) => ['#zoom', '#map', '#binderBtn'].some((s) => i.n.startsWith(s)))) { const k = await p.evaluate(() => parseFloat(document.documentElement.style.getPropertyValue('--k')) || 1); if (a.r - a.l < 44 * k - 0.5 || a.b - a.t < 44 * k - 0.5) await fail(`(e) ${w}x${h} small target ${fmt(a)}`); }
     const sl = await box(p, '.slot');
     for (let i = 1; i < sl.length; i++) if (sl[i].t < sl[i - 1].b - 1 || Math.abs(sl[i].l - sl[0].l) > 2) await fail(`(f) ${w}x${h} film slots not a column: ${sl.map(fmt)}`);
     if (sl.length !== 5) await fail('(f) expected 5 slots, got ' + sl.length);

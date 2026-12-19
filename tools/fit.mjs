@@ -4,7 +4,7 @@
 import puppeteer from 'puppeteer-core';
 const b = await puppeteer.launch({ executablePath: '/usr/bin/google-chrome', headless: 'new', args: ['--no-sandbox', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
 const fail = async (m) => { console.log('FAIL', m); await b.close(); process.exit(1); };
-const SIZES = [[844, 390], [667, 375], [812, 340]];
+const SIZES = [[844, 390], [667, 375], [812, 340], [737, 318]]; // 737x318: the Claude app's artifact viewer on an iPhone
 
 for (const [w, h] of SIZES) {
   const tag = `${w}x${h}`;
@@ -21,8 +21,9 @@ for (const [w, h] of SIZES) {
         const r = el.getBoundingClientRect(); if (!r.width || !r.height) continue;
         if (r.bottom > H + 1 || r.right > W + 1 || r.left < -1 || r.top < -1) bad.push((el.id || el.className || el.tagName) + ':' + [r.left, r.top, r.right, r.bottom].map(Math.round));
       }
+      const min = 44 * (parseFloat(document.documentElement.style.getPropertyValue('--k')) || 1) - 0.5; // targets shrink with the UI on very short screens
       const small = [...document.querySelectorAll('button, #zoom, #map, .scard')].filter((e) => !e.closest('.hidden') && !scroller(e))
-        .map((e) => [e.id || e.className, e.getBoundingClientRect()]).filter(([, r]) => r.width && (r.width < 44 || r.height < 44)).map(([n, r]) => n + ':' + Math.round(r.width) + 'x' + Math.round(r.height));
+        .map((e) => [e.id || e.className, e.getBoundingClientRect()]).filter(([, r]) => r.width && (r.width < min || r.height < min)).map(([n, r]) => n + ':' + Math.round(r.width) + 'x' + Math.round(r.height));
       return { scroll: Math.max(0, document.documentElement.scrollHeight - H, document.documentElement.scrollWidth - W), overflow: bad.slice(0, 5), small: small.slice(0, 5) };
     });
     if (r.scroll > 0 || r.overflow.length || r.small.length) await fail(`${tag} ${name} ${JSON.stringify(r)}`);
