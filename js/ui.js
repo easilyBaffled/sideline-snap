@@ -52,6 +52,7 @@ export function showTitle(store, onStart, onTutorial, onSpeed) {
         <div class="note"><b>Then:</b> zoom in on players to read their tells, and drag to jog to your spot.</div>
         <div class="note"><b>After the snap:</b> your spot locks and the camera follows and zooms. Drag to frame, tap to shoot. Your editor grades every frame.</div>
         <div class="note"><b>Your rival</b> is on the same sideline. Watch where she stands, then compare shots.</div>
+        <div id="diag" class="note" style="opacity:.55;font-size:10px"></div>
       </details>
       ${speedRow(store.speed)}
       <div class="k" style="font-size:12px;margin-top:6px;display:flex;justify-content:space-between"><span>CREDENTIAL: ${tier[0]}</span><span>RARE ${got}/6 · BINDER ${bk}/8</span></div>
@@ -59,6 +60,7 @@ export function showTitle(store, onStart, onTutorial, onSpeed) {
     </div></div>`, 'dim', 'flex-start');
   bindSpeed(onSpeed);
   on('startBtn', () => { hideScreen(); onStart(); });
+  updateDiag(); document.fonts?.ready.then(updateDiag); // again once Rubik has loaded
   on('tutBtn', () => { hideScreen(); onTutorial(); });
 }
 
@@ -383,11 +385,13 @@ export function showScout(o, onToggle, onReady, onBinder) {
         <span>SCOUTING · ${free ? 'PRACTICE' : `SNAP ${idx + 1}/${total}`} · ${['', '1ST', '2ND', '3RD', '4TH'][p.down]} & ${p.dist}</span>
         <span class="batt" aria-label="Energy ${free ? 'free' : L.left + ' of ' + pool}">${bars}${free ? '<em>FREE</em>' : ''}</span></div>
       ${tip ? `<div class="p" style="font-size:12px;margin:6px 0 0;padding:4px 8px;background:var(--gold);border:2.5px solid var(--ink)"><b class="k">EDITOR</b> ${esc(tip)}</div>` : ''}
+      <div class="smid scroll">
       <div class="k" style="font-size:10.5px;margin:6px 0 4px;opacity:.65">INTEL</div>
       <div class="sgrid">${CARDS.filter((c) => c.kind === 'intel').map(card).join('')}</div>
       <div class="k" style="font-size:10.5px;margin:6px 0 4px;opacity:.65">HELP DURING THE PLAY</div>
       <div class="sgrid">${CARDS.filter((c) => c.kind === 'help').map(card).join('')}</div>
-      <div style="display:flex;gap:8px;margin-top:8px">${btn('scoutBinder', 'BINDER', 'alt')}${btn('readyBtn', 'READY ▶')}</div>
+      </div>
+      <div style="display:flex;gap:8px;margin-top:8px;flex:none">${btn('scoutBinder', 'BINDER', 'alt')}${btn('readyBtn', 'READY ▶')}</div>
     </div></div>`, 'dim', 'flex-end');
   { // the card starts where the viewfinder does, so the editor's left column (reads, tip, practice coach) stays clear
     const sc = $('scout'), vl = $('vf').getBoundingClientRect().left, from = sc.getBoundingClientRect().left;
@@ -406,6 +410,17 @@ export function loadoutIcons(ids) {
 }
 
 // the coach and tip panels sit just under the reads row, so they never hide a chip
+// Diagnostic under HOW IT WORKS: the screen size, and how much this device draws text bigger than asked
+// (a 10px span measured against the same text measured on a canvas, which nothing enlarges).
+function textFactor() {
+  const t = 'SIDELINE SNAP 0123456789', sp = document.createElement('span');
+  sp.textContent = t; sp.style.cssText = 'position:absolute;left:-9999px;top:0;font:600 10px Rubik,sans-serif;white-space:nowrap';
+  document.body.appendChild(sp); const w = sp.getBoundingClientRect().width; sp.remove();
+  const c = document.createElement('canvas').getContext('2d'); c.font = '600 10px Rubik, sans-serif';
+  return w / c.measureText(t).width;
+}
+export function updateDiag() { const d = $('diag'); if (d) d.textContent = `SCREEN ${innerWidth}×${innerHeight} · TEXT ×${textFactor().toFixed(2)}`; }
+addEventListener('resize', () => updateDiag());
 let K = 1; // the HUD and screen scale (CSS --k): elements inside take positions in their own, scaled px
 export const scale = () => K;
 export function setScale(k) { K = k; document.documentElement.style.setProperty('--k', String(k)); }

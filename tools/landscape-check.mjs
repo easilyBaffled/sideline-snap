@@ -47,6 +47,10 @@ const fmt = (o) => `${o.n}[${[o.l, o.t, o.r, o.b].map(Math.round)}]`;
   // iPhone enlarges text in landscape unless the page opts out; headless Chrome doesn't, so check the opt-out is in the CSS
   if (!(await p.evaluate(() => [...document.styleSheets].some((sh) => [...sh.cssRules].some((r) => /text-size-adjust:\s*100%/.test(r.cssText)))))) await fail('(d) no text-size-adjust: 100% — iPhone will enlarge the text sideways');
   ok('(d) text is not enlarged by iPhone in landscape');
+  // a small diagnostic under HOW IT WORKS: screen size and how much the device enlarges text (1.00 here)
+  const diag = await p.waitForFunction(() => /SCREEN 844×390 · TEXT ×\d\.\d\d/.exec(document.getElementById('screen').textContent)?.[0], { timeout: 5000 }).then((h) => h.jsonValue()).catch(() => null);
+  if (!diag || !diag.includes('844×390') || !/TEXT ×(0\.9[5-9]|1\.0[0-5])/.test(diag)) await fail('(d) title diagnostic ' + diag);
+  ok('(d) title shows ' + diag);
   if (errs.length) await fail('page errors ' + errs); await p.close();
 }
 { // (e) HUD fits on the edges at every size; (f) film column; (g) safe areas

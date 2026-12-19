@@ -116,6 +116,10 @@ html,body{margin:0;height:100%;-webkit-text-size-adjust:100%;text-size-adjust:10
 #checks div[data-v="1"]::before{background:linear-gradient(90deg,var(--paper) 50%,transparent 50%)}
 #scout .batt{display:flex;gap:3px;align-items:center;padding:3px;border:2.5px solid var(--ink)}
 #scout .batt i{width:13px;height:14px;background:#cfc6b4} #scout .batt i.on{background:var(--turf)} #scout .batt em{font:800 10px Rubik;font-style:normal;margin-left:4px}
+/* scouting card: header + tip on top, cards scroll in the middle, BINDER + READY always on screen at the bottom */
+#scout{display:flex;flex-direction:column}
+#scout>.fill{flex:1 1 auto;min-height:0;display:flex;flex-direction:column}
+#scout .smid{flex:1 1 auto;min-height:0;overflow-y:auto;-webkit-overflow-scrolling:touch;touch-action:pan-y}
 #scout .sgrid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
 .scard{appearance:none;text-align:left;min-height:56px;padding:6px 8px;background:var(--paper);border:2.5px solid var(--ink);font:600 11.5px/1.2 Rubik;color:var(--ink);
   display:flex;flex-direction:column;gap:3px;cursor:pointer;touch-action:manipulation}
