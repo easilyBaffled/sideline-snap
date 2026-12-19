@@ -415,11 +415,15 @@ export function loadoutIcons(ids) {
 function textFactor() {
   const t = 'SIDELINE SNAP 0123456789', sp = document.createElement('span');
   sp.textContent = t; sp.style.cssText = 'position:absolute;left:-9999px;top:0;font:600 10px Rubik,sans-serif;white-space:nowrap';
-  document.body.appendChild(sp); const w = sp.getBoundingClientRect().width; sp.remove();
+  document.body.appendChild(sp); const w = sp.getBoundingClientRect().width, fs = getComputedStyle(sp).fontSize; sp.remove();
   const c = document.createElement('canvas').getContext('2d'); c.font = '600 10px Rubik, sans-serif';
-  return w / c.measureText(t).width;
+  return { f: w / c.measureText(t).width, fs };
 }
-export function updateDiag() { const d = $('diag'); if (d) d.textContent = `SCREEN ${innerWidth}×${innerHeight} · TEXT ×${textFactor().toFixed(2)}`; }
+export function updateDiag() {
+  const d = $('diag'); if (!d) return;
+  const { f, fs } = textFactor(), vv = window.visualViewport;
+  d.textContent = `SCREEN ${innerWidth}×${innerHeight} · TEXT ×${f.toFixed(2)} · 10PX→${fs} · DPR ${window.devicePixelRatio} · VV ${vv ? vv.scale.toFixed(2) : '-'} · K ${K}`;
+}
 addEventListener('resize', () => updateDiag());
 let K = 1; // the HUD and screen scale (CSS --k): elements inside take positions in their own, scaled px
 export const scale = () => K;
